@@ -1,4 +1,4 @@
-"""25 -> 26 -> 27 -> 28 -> 29 on an explicitly isolated, synthetic test DB."""
+"""25 -> 26 -> 27 -> 28 -> 29 -> 30 on an explicitly isolated, synthetic test DB."""
 import hashlib,json,os,shutil,tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,7 +12,7 @@ def main():
     if os.getenv('GATEWAY_TEST_ISOLATED')!='true' or urlsplit(migrations.database_url()).path!='/platforma_upgrade_test':
         raise RuntimeError('Refuse a non-isolated upgrade database')
     files=migrations.migration_files()
-    if len(files)!=29 or files[-1].stem!='0029_activity_notifications':
+    if len(files)!=30 or files[-1].stem!='0030_oauth_registered_clients':
         raise RuntimeError('Unexpected schema boundary')
     with tempfile.TemporaryDirectory() as temp:
         for path in files[:25]:shutil.copyfile(path,Path(temp)/path.name)
@@ -81,19 +81,30 @@ def main():
         assert conn.execute('select count(*) n from gateway_external_circuits').fetchone()['n']==0
         schema27_tables=len(tables)
         tables=[r['tablename'] for r in conn.execute("select tablename from pg_tables where schemaname='public' and tablename<>'schema_migrations' order by tablename")]
-    before29=snapshot();last=migrations.migrate_up();after29=snapshot()
+    before29=snapshot()
+    with tempfile.TemporaryDirectory() as temp:
+        for path in files[:29]:shutil.copyfile(path,Path(temp)/path.name)
+        with patch.dict(os.environ,{'GATEWAY_MIGRATIONS_DIR':temp}):last=migrations.migrate_up()
+    after29=snapshot()
     assert last['applied']==['0029_activity_notifications'] and before29==after29
     assert len(last['status']['applied'])==29 and not last['status']['pending']
-    assert migrations.migrate_up()['applied']==[]
     with migrations.connect() as conn:
         settings=conn.execute('select enabled,categories,revision,interval_seconds from platforma_activity_settings where id=1').fetchone()
         assert settings=={'enabled':False,'categories':[],'revision':1,'interval_seconds':60}
         assert conn.execute('select count(*) n from platforma_activity_outbox').fetchone()['n']==0
         final_tables={r['tablename'] for r in conn.execute("select tablename from pg_tables where schemaname='public' and tablename<>'schema_migrations'")}
         assert final_tables-set(tables)=={'platforma_activity_settings','platforma_activity_outbox'}
-    print(json.dumps({'successful':True,'from_migrations':25,'to_migrations':29,'dev_upgrade_from':28,
-        'dev_upgrade_to':29,'schema27_tables_unchanged':schema27_tables,'schema28_tables_unchanged':len(tables),
-        'activity_notifications_disabled':True,'activity_outbox_empty':True,'new_tables':2,
+    schema28_tables=len(tables)
+    tables=sorted(final_tables)
+    before30=snapshot()
+    last=migrations.migrate_up()
+    assert last['applied']==['0030_oauth_registered_clients'] and not last['status']['pending']
+    assert before30==snapshot() and migrations.migrate_up()['applied']==[]
+    with migrations.connect() as conn:
+        assert conn.execute('select count(*) n from gateway_oauth_registered_clients').fetchone()['n']==0
+    print(json.dumps({'successful':True,'from_migrations':25,'to_migrations':30,'dev_upgrade_from':29,
+        'dev_upgrade_to':30,'schema29_tables_unchanged':len(tables),'schema27_tables_unchanged':schema27_tables,'schema28_tables_unchanged':schema28_tables,
+        'activity_notifications_disabled':True,'activity_outbox_empty':True,'new_tables':1,
         'rate_state_retained':True,'private_draft_retained':True,
         'old_tables_unchanged':len(tables),'synthetic_publications_retained':3,
         'legacy_workflows_created':0,'idempotent':True,'production_data':False}))

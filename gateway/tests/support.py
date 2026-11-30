@@ -23,6 +23,7 @@ def install_dependency_stubs() -> None:
 
     if "psycopg" not in sys.modules:
         psycopg = types.ModuleType("psycopg")
+        psycopg.Error = type("Error", (Exception,), {})
 
         class UndefinedTable(Exception):
             pass

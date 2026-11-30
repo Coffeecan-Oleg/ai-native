@@ -1,3 +1,4 @@
+import asyncio
 from urllib.parse import parse_qsl, urlencode
 
 from starlette.requests import Request
@@ -34,6 +35,7 @@ from gateway_mcp.services.auth import (
     token_ttl_seconds,
 )
 from gateway_mcp.services.observability import audit_event
+from gateway_mcp.services.oauth_client_registry import ClientRegistryUnavailable
 from gateway_mcp.services.policy import has_scope
 from gateway_mcp.web import (
     clear_gateway_cookie,
@@ -60,7 +62,10 @@ def register_auth_routes(mcp):
             metadata = await request.json()
             if not isinstance(metadata, dict):
                 raise ValueError("JSON object is required")
-            return JSONResponse(register_oauth_client(metadata), status_code=201)
+            registration = await asyncio.to_thread(register_oauth_client, metadata)
+            return JSONResponse(registration, status_code=201)
+        except ClientRegistryUnavailable:
+            return JSONResponse({"error": "temporarily_unavailable"}, status_code=503)
         except Exception as exc:
             return JSONResponse({"error": "invalid_client_metadata", "error_description": str(exc)}, status_code=400)
 
@@ -74,6 +79,8 @@ def register_auth_routes(mcp):
             from gateway_mcp.routes.bitrix_auth import bind_browser
             target = await build_oauth_authorization_redirect(params)
             return bind_browser(RedirectResponse(target),target)
+        except ClientRegistryUnavailable:
+            return JSONResponse({"error": "temporarily_unavailable"}, status_code=503)
         except Exception as exc:
             return JSONResponse({"error": "invalid_request", "error_description": str(exc)}, status_code=400)
 

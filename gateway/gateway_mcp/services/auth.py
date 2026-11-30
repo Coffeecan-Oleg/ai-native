@@ -1,8 +1,10 @@
 import base64
 import asyncio
 import hashlib
+import hmac
 import ipaddress
 import os
+import re
 import secrets
 import socket
 import time
@@ -17,6 +19,7 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 
 from gateway_mcp.services.observability import record_auth_failure
+from gateway_mcp.services.oauth_client_registry import get_registration, save_registration
 from gateway_mcp.services.oauth_limits import limit_oauth_actor
 from gateway_mcp.services.policy import (
     GatewayActor,
@@ -50,6 +53,7 @@ _OAUTH_REFRESH_TOKENS: dict[str, dict[str, Any]] = {}
 _REVOKED_ACCESS_TOKENS: dict[str, float] = {}
 _CIMD_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 OAUTH_CLIENT_ID_PREFIX = "gateway-client."
+REGISTERED_CLIENT_PREFIX = OAUTH_CLIENT_ID_PREFIX + "r1."
 OAUTH_REFRESH_TOKEN_PREFIX = "gateway-refresh."
 DEFAULT_SUPPORTED_SCOPES = [
     "access:admin",
@@ -372,16 +376,9 @@ def register_oauth_client(metadata: dict[str, Any]) -> dict[str, Any]:
         "application_type": str(metadata.get("application_type") or "native"),
         "iat": now,
     }
-    client_id = OAUTH_CLIENT_ID_PREFIX + jwt.encode(
-        {
-            "typ": "gateway_oauth_client",
-            "iat": now,
-            "exp": now + int(os.getenv("GATEWAY_OAUTH_CLIENT_TTL_SECONDS", "7776000")),
-            "metadata": client_metadata,
-        },
-        jwt_secret(),
-        algorithm="HS256",
-    )
+    client_id = REGISTERED_CLIENT_PREFIX + secrets.token_urlsafe(24)
+    expires = now + int(os.getenv("GATEWAY_OAUTH_CLIENT_TTL_SECONDS", "7776000"))
+    save_registration(_client_lookup_key(client_id), client_metadata, expires)
     return {
         "client_id": client_id,
         "client_id_issued_at": now,
@@ -389,7 +386,15 @@ def register_oauth_client(metadata: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _client_lookup_key(client_id: str) -> str:
+    return hmac.new(jwt_secret().encode(), client_id.encode(), hashlib.sha256).hexdigest()
+
+
 def decode_oauth_client(client_id: str) -> dict[str, Any]:
+    if client_id.startswith(REGISTERED_CLIENT_PREFIX):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32}", client_id.removeprefix(REGISTERED_CLIENT_PREFIX)):
+            raise ValueError("invalid OAuth client_id")
+        return get_registration(_client_lookup_key(client_id))
     if not client_id.startswith(OAUTH_CLIENT_ID_PREFIX):
         raise ValueError("unknown OAuth client_id")
     token = client_id.removeprefix(OAUTH_CLIENT_ID_PREFIX)
@@ -409,6 +414,8 @@ async def validate_oauth_redirect_uri(
         if not cimd_enabled():
             raise ValueError("CIMD client registration is disabled")
         metadata = await fetch_oauth_client_metadata(client_id)
+    elif client_id.startswith(REGISTERED_CLIENT_PREFIX):
+        metadata = await asyncio.to_thread(decode_oauth_client, client_id)
     else:
         metadata = decode_oauth_client(client_id)
     allowed = {str(uri) for uri in metadata.get("redirect_uris", [])}
