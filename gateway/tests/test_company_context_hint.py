@@ -6,6 +6,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 from gateway_mcp.mcp_runtime import create_server
 from gateway_mcp.tools.access_requests import register_access_request_tools
+from gateway_mcp.tools.corporate_skills import register_corporate_skill_tools
 from gateway_mcp.tools.knowledge import register_knowledge_tools
 
 
@@ -14,6 +15,7 @@ class CompanyContextHintTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, {"GATEWAY_LOGIN_PROVIDER": provider, "GATEWAY_BITRIX_EMBED_ENABLED": "false"}):
             server = create_server(name="company-context-test", token_verifier=None, auth=None)
             register_access_request_tools(server)
+            register_corporate_skill_tools(server)
             register_knowledge_tools(server)
             async with create_connected_server_and_client_session(server) as session:
                 greeting = await session.initialize()
@@ -31,6 +33,10 @@ class CompanyContextHintTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("space:organizational-awareness", hint)
         self.assertNotIn("awareness/", hint)
         self.assertNotIn("7723827170", hint)
+        catalogue = tools["gateway_corporate_skill_list"]
+        self.assertIn(catalogue.name, hint)
+        self.assertIn('view="employee"', hint)
+        self.assertIn("employee", catalogue.inputSchema["properties"]["view"]["enum"])
 
     async def test_legacy_greeting_and_tool_list(self):
         hint, legacy_tools = await self.inspect_session("yandex")

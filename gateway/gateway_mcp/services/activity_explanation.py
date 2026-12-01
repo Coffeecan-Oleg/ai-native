@@ -37,7 +37,7 @@ def readiness(settings, counts, *, transport, credential=None, now=None):
     elif status not in {'ready', 'sent'}:
         code, advice = 'worker_unknown', 'Состояние отправителя не подтверждено. Обновите страницу и передайте администратору время проверки.'
     elif counts.get('pending', 0):
-        code, advice = 'waiting', 'События ждут своего интервала. В одном сообщении до четырёх событий; остальные остаются в очереди.'
+        code, advice = 'waiting', 'События ждут выбранного интервала. Сводка обычных обращений к инструментам копится минимум 5 минут.'
     else:
         code, advice = 'ready', 'Отправитель отвечает. Очередь пуста: новое выбранное действие появится здесь после его выполнения.'
     label = ('Выключены' if not settings['enabled'] else
@@ -57,15 +57,18 @@ def preview_message(category, *, now=None):
         'agents': {'event':'assistant_agent_profile_updated','arguments':{'operation':'create','agent_key':'primer-agent'}},
         'access': {'event':'activity_notifications_changed'},
         'integrations': {'event':'managed_integration_change'},
-        'mcp_calls': {'event':'tool_call','tool':'gateway_access_profile'},
+        'mcp_calls': {'event':'tool_call','tool':'gateway_corporate_skill_list'},
         'errors': {'event':'tool_call','tool':'gateway_corporate_skill_read','status':'denied'},
     }
     subject = 'bitrix24:'+'a'*32+':1'
     payload = {'status':'ok','actor':{'subject':subject},
                'ts_ms':int((now or datetime.now(timezone.utc)).timestamp()*1000), **samples[category]}
     item = project(payload)
+    rows = [{'details':item}]
+    if category == 'mcp_calls':
+        rows += [{'details':dict(item, ts_ms=item['ts_ms'] + offset)} for offset in (60000,120000)]
     return ('ПРИМЕР · вымышленные данные · ничего не отправлено\n\n' +
-            format_batch([{'details':item}],{subject:'Иван Примеров'},'example-no-send'))
+            format_batch(rows,{subject:'Иван Примеров'},'example-no-send'))
 
 
 def delivery_hint(state, error_code):

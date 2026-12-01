@@ -52,6 +52,49 @@ class ActivityStorageTests(unittest.TestCase):
         self.configure();self.add();self.assertEqual(self.send()['status'],'sent');self.assertEqual(self.send()['status'],'idle')
         self.assertEqual(store.snapshot()['rows'][0]['message_id'],123)
 
+    def test_catalogue_burst_from_chat_is_one_delivery_and_all_events_stay_in_audit(self):
+        self.configure(categories=['mcp_calls','errors'])
+        tool = 'gateway_corporate_skill_list'
+        first = 1796110680000  # 01.12.2026 10:38 MSK
+        for i in range(29):
+            append_audit_event({'ts_ms':first + i*4500, 'event':'tool_call', 'tool':tool,
+                                'actor':{'subject':SUBJECT}, 'status':'ok'})
+        self.assertEqual(self.send()['status'],'idle')
+        append_audit_event({'ts_ms':first, 'event':'tool_call', 'tool':tool,
+                            'actor':{'subject':SUBJECT}, 'status':'denied'})
+        self.assertEqual(self.send()['count'],1)
+        self.assertEqual(store.snapshot()['counts'],{'sent':1,'pending':29})
+        with _connect() as conn:
+            conn.execute("""UPDATE platforma_activity_outbox SET created_at=now()-interval '5 minutes'
+                            WHERE id=(SELECT min(id) FROM platforma_activity_outbox)""")
+        self.due()
+        messages = []
+        def capture(text):
+            messages.append(text)
+            return {'outcome':'sent','message_id':701}
+        with patch('gateway_mcp.services.storage_admin_console.admin_audit_user_names',return_value={SUBJECT:'Иван Примеров'}):
+            result = worker.run_once(sender=capture)
+        self.assertEqual(result, {'status':'sent','count':29})
+        self.assertEqual(len(messages),1)
+        self.assertIn('01.12 10:38–10:40 · Иван Примеров — просмотр каталога навыков (обращений: 29)',messages[0])
+        self.assertNotIn(tool, messages[0])
+        with _connect() as conn:
+            count = conn.execute("""SELECT count(*) AS n FROM platforma_activity_outbox o
+                                    JOIN audit_events a ON a.id=o.audit_id
+                                    WHERE o.message_id=701 AND o.state='sent'""").fetchone()['n']
+        self.assertEqual(count,29)
+        self.assertEqual(self.send()['status'],'idle')
+
+    def test_digest_respects_longer_interval_and_owner_pause(self):
+        revision = store.save_settings(actor_subject=SUBJECT,expected_revision=1,enabled=True,
+                                       categories=['mcp_calls'],interval_seconds=900)
+        self.add('tool_call')
+        with _connect() as conn:
+            conn.execute("UPDATE platforma_activity_outbox SET created_at=now()-interval '10 minutes'")
+        self.assertEqual(self.send()['status'],'idle')
+        self.configure(enabled=False,revision=revision)
+        self.assertEqual(store.snapshot()['counts'],{'cancelled':1})
+
     def test_ambiguous_delivery_not_retried(self):
         self.configure();self.add();self.assertEqual(self.send({'outcome':'unknown'})['status'],'unknown');self.assertEqual(self.send()['status'],'idle')
 

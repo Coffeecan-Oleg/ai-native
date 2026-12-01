@@ -58,6 +58,24 @@ class ProjectionTests(unittest.TestCase):
         value=events.project(event(arguments={'actor_subject':'someone','display_name':'Boss'}))
         self.assertEqual(value['actor_subject'],SUBJECT);self.assertNotIn('Boss',json.dumps(value))
 
+    def test_counters_keep_people_and_tools_separate_and_show_overflow(self):
+        def row(subject, tool):
+            return {'details':events.project(event('tool_call',actor={'subject':subject},tool=tool))}
+        other = 'bitrix24:'+'b'*32+':42'
+        calls = [row(SUBJECT,'gateway_corporate_skill_list')]*29 + [row(other,'gateway_corporate_skill_list')]*3
+        calls += [row(SUBJECT,'gateway_access_profile')]*2 + [row(SUBJECT,'a'*96), row(SUBJECT,'b'*96)]
+        names = {SUBJECT:'Иван', other:'Анна'}
+        text = events.format_batch(calls,names,'act-1')
+        for line in ['Иван — просмотр каталога навыков (обращений: 29)',
+                     'Анна — просмотр каталога навыков (обращений: 3)',
+                     'Иван — проверка доступа (обращений: 2)', 'Другие обращения к инструментам: 1.']:
+            self.assertIn(line,text)
+        important = {'details':events.project(event('skill_library_uploaded',arguments={'skill_id':'s'*96}))}
+        mixed = events.format_batch([important]*4+calls, {SUBJECT:'А'*72}, 'act-'+'x'*20)
+        self.assertEqual(mixed.count('загрузил навык'),4)
+        self.assertIn('Другие обращения к инструментам: 36.',mixed)
+        self.assertLessEqual(len(mixed),1800)
+
 
 class TransportTests(unittest.TestCase):
     def test_credential_validation_and_no_secret_in_outcome(self):

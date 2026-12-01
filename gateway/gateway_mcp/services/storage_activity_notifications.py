@@ -5,6 +5,7 @@ from gateway_mcp.services.storage_core import _connect, ensure_schema
 from gateway_mcp.services.activity_events import CATEGORIES, project
 
 WORKER_LOCK = 163728941
+QUEUE_LIMIT = 5000
 
 
 def enqueue(cur, audit_id, payload):
@@ -23,7 +24,7 @@ def enqueue(cur, audit_id, payload):
     if not settings['enabled'] or item['category'] not in settings['categories']:
         return
     cur.execute("SELECT count(*) AS n FROM platforma_activity_outbox WHERE state IN ('pending','sending')")
-    if cur.fetchone()['n'] >= 5000:
+    if cur.fetchone()['n'] >= QUEUE_LIMIT:
         cur.execute('UPDATE platforma_activity_settings SET overflow_count=overflow_count+1 WHERE id=1')
         return
     cur.execute('''INSERT INTO platforma_activity_outbox(audit_id,category,details)
@@ -81,8 +82,17 @@ def claim(conn):
         return [], ''
     conn.execute("""UPDATE platforma_activity_outbox SET state='cancelled',completed_at=clock_timestamp(),
                     error_code='disabled_by_owner' WHERE state='pending' AND NOT(category=ANY(%s))""",(settings['categories'],))
-    # Four bounded lines keep the fixed message under the transport limit, even with long names/IDs.
-    rows = conn.execute("SELECT id,details FROM platforma_activity_outbox WHERE state='pending' ORDER BY id LIMIT 4 FOR UPDATE SKIP LOCKED").fetchall()
+    rows = conn.execute("""SELECT id,details FROM platforma_activity_outbox
+                           WHERE state='pending' AND category <> 'mcp_calls'
+                           ORDER BY id LIMIT 4 FOR UPDATE SKIP LOCKED""").fetchall()
+    # Age the first pending ordinary call, then drain the whole burst, including
+    # newer rows. Error and lifecycle events keep the owner's normal cadence.
+    digest_seconds = max(300, settings['interval_seconds'])
+    rows.extend(conn.execute("""SELECT id,details FROM platforma_activity_outbox
+            WHERE state='pending' AND category='mcp_calls' AND EXISTS (
+                SELECT 1 FROM platforma_activity_outbox WHERE state='pending' AND category='mcp_calls'
+                AND created_at <= statement_timestamp() - make_interval(secs=>%s))
+            ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED""", (digest_seconds, QUEUE_LIMIT)).fetchall())
     batch = 'act-'+uuid4().hex[:20]
     if rows:
         conn.execute("""UPDATE platforma_activity_outbox SET state='sending',attempts=attempts+1,

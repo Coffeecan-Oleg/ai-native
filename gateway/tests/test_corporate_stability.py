@@ -196,22 +196,44 @@ class CorporateKnowledgeProtocolTests(unittest.TestCase):
              patch.dict(os.environ, {'GATEWAY_PLATFORMA_SKILL_LIBRARY_ENABLED':'false'}):
             _, full = self.tool(name)
             self.assertIn('files', full['skills'][0])
+            _, menu = self.tool(name, {'view':'employee'})
+            self.assertEqual(menu, {'count':1, 'titles':['Проверка комплектности ТКП']})
             args = {'query':'Сравни предложение поставщика с требованиями'}
             _, hits = self.tool(name, args)
             self.assertEqual([s['name'] for s in hits['skills']], ['quotation-check'])
             self.assertNotIn('files', hits['skills'][0])
+            _, menu_hits = self.tool(name, {**args, 'view':'employee'})
+            self.assertEqual(menu_hits, menu)
             self.grants.return_value = [{'effect':'deny','scope':'skills:read'}]
             def refusal():
-                self.seq += 1
-                result = self.rpc({'id':self.seq, 'method':'tools/call', 'params':{'name':name,'arguments':args}})
-                self.assertTrue(result['result']['isError'])
-                self.assertNotIn('quotation-check', json.dumps(result))
+                for arguments in (args, {'view':'employee'}):
+                    self.seq += 1
+                    result = self.rpc({'id':self.seq, 'method':'tools/call', 'params':{'name':name,'arguments':arguments}})
+                    self.assertTrue(result['result']['isError'])
+                    self.assertNotIn('quotation-check', json.dumps(result))
+                    self.assertNotIn('Проверка комплектности', json.dumps(result, ensure_ascii=False))
             refusal()
             self.grants.return_value = []
             with patch.dict(os.environ, {'GATEWAY_KNOWLEDGE_GUIDE_SUBJECT':SUBJECT}):
                 refusal()
                 _, read = self.tool('gateway_knowledge_search', {'query':'CORPORATE_ALLOWED', 'space':SPACE})
                 self.assertGreater(read['count'], 0)
+
+    def test_employee_catalogue_lists_every_published_title_once_per_skill(self):
+        from gateway_mcp.services import corporate_skills
+        rows = [{'name':f'internal-{i}', 'title':f'Название {i}', 'files':{'SKILL.md': {'sha256':'a'*64}}}
+                for i in range(60)]
+        rows[0]['title'] = rows[1]['title']  # Distinct skills can share a display title.
+        rows[1].update(origin='uploaded', publication_state='published')
+        expected = sorted((row['title'] for row in rows), key=str.casefold)
+        rows.extend({'title':f'Скрытый {state}', 'publication_state':state} for state in ('draft','archived'))
+        with patch.object(corporate_skills, 'list_skills', return_value={'skills':rows}) as catalogue:
+            _, menu = self.tool('gateway_corporate_skill_list', {'view':'employee'})
+            self.assertEqual(menu, {'count':60, 'titles':expected})
+            catalogue.assert_called_once()
+            catalogue.return_value = {'skills':[]}
+            _, empty = self.tool('gateway_corporate_skill_list', {'view':'employee'})
+            self.assertEqual(empty, {'count':0, 'titles':[]})
 
     def test_new_oauth_scope_is_supported_without_admin_or_memory(self):
         from gateway_mcp.services.oauth_limits import limit_oauth_actor

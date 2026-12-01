@@ -1,5 +1,6 @@
 """Strict event projection: no prompts, responses, credentials or arbitrary error text."""
 import re
+from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 
 CATEGORIES = {
@@ -10,7 +11,7 @@ CATEGORIES = {
     'agents': ('Карточки агентов', 'Добавление и изменение карточки. Это не запуск агента.'),
     'access': ('Доступ и настройки', 'Изменения ролей, разрешений и настроек уведомлений.'),
     'integrations': ('Настройки интеграций', 'Сохранённые изменения подключений.'),
-    'mcp_calls': ('Прочие обращения MCP', 'Факт вызова инструмента без запроса, результата и личной памяти.'),
+    'mcp_calls': ('Прочие обращения MCP', 'Сводка успешных обращений по сотрудникам и инструментам. Копится минимум 5 минут.'),
     'errors': ('Ошибки и отказы', 'Неуспешные серверные действия без содержимого ошибки.'),
 }
 LIFECYCLE = {'submit':'отправил навык на проверку','publish':'опубликовал навык',
@@ -83,14 +84,54 @@ def safe_name(value):
     return ' '.join(value.split())[:72]
 
 
+CALL_LABELS = {
+    'gateway_corporate_skill_list': 'просмотр каталога навыков',
+    'gateway_access_profile': 'проверка доступа',
+    'gateway_knowledge_search': 'поиск по базе знаний',
+    'gateway_knowledge_document_get': 'чтение документа',
+    'gateway_search_tools': 'поиск инструментов',
+}
+
+
+def _actor_name(subject, names):
+    return safe_name(names.get(subject,'')) or (
+        'Сотрудник №'+subject.rsplit(':',1)[-1] if subject else 'Пользователь не установлен')
+
+
+def _stamp(ts):
+    if not ts:
+        return 'Время неизвестно'
+    return datetime.fromtimestamp(ts/1000,timezone(timedelta(hours=3))).strftime('%d.%m %H:%M')
+
+
 def format_batch(rows, names, batch_id):
     lines = ['Платформа · действия сотрудников', '']
+    calls = defaultdict(list)
     for row in rows:
         item = row['details']
         subject = item.get('actor_subject','')
-        name = safe_name(names.get(subject,'')) or ('Сотрудник №'+subject.rsplit(':',1)[-1] if subject else 'Пользователь не установлен')
-        stamp = datetime.fromtimestamp(item.get('ts_ms',0)/1000,timezone(timedelta(hours=3))).strftime('%d.%m %H:%M') if item.get('ts_ms') else 'Время неизвестно'
-        lines.append(f"{stamp} · {name} — {item['action']}" + (': '+item['object_id'] if item.get('object_id') else '') + '.')
+        obj = item.get('object_id','')
+        ts = item.get('ts_ms',0)
+        if item['category'] == 'mcp_calls':
+            calls[subject,obj].append(ts)
+            continue
+        if item['category'] == 'errors':
+            obj = CALL_LABELS.get(obj,obj)
+        lines.append(f"{_stamp(ts)} · {_actor_name(subject,names)} — {item['action']}" + (': '+obj if obj else '') + '.')
+
+    # Always fit the existing transport limit. Unlisted calls are counted and
+    # acknowledged in the same delivery, with every underlying event in audit.
+    free_lines = max(0, 4 - (len(lines)-2))
+    groups = sorted(calls.items(), key=lambda pair: -len(pair[1]))
+    for (subject, tool), times in groups[:free_lines]:
+        first, last = _stamp(min(times)), _stamp(max(times))
+        if first != last:
+            first += '–' + (last[6:] if first[:6] == last[:6] else last)
+        label = CALL_LABELS.get(tool, tool or 'обращение к Платформе')
+        lines.append(f'{first} · {_actor_name(subject,names)} — {label} (обращений: {len(times)}).')
+    remaining = sum(len(times) for _,times in groups[free_lines:])
+    if remaining:
+        lines.append(f'Другие обращения к инструментам: {remaining}. Подробности в журнале.')
     if any(r['details'].get('reported') for r in rows):
         lines.append('Применение навыка — по событию ИИ-приложения; качество результата не оценивалось.')
     lines.extend(['', 'Время МСК. Журнал: https://platforma.akmetron.ru/admin/audit', 'Отправка: '+identifier(batch_id)])
