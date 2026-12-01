@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as temp:
     (root/'gateway_mcp').symlink_to(Path(gateway_mcp.__file__).parent,target_is_directory=True)
     env=dict(os.environ)
     for key in ['GATEWAY_DATABASE_URL','GATEWAY_LOGIN_PROVIDER']:env.pop(key,None)
+    env['HOME']=str(root)  # Keep standalone OAuth registration state inside the disposable test directory.
     env['GATEWAY_AUTH_ENABLED']='false' # Test fixtures patch their own auth; never a deployment setting.
     env['GATEWAY_AUDIT_LOG']=str(root/'audit.jsonl')
     report=[]
