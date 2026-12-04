@@ -2,7 +2,9 @@ import asyncio
 import base64
 import hashlib
 import socket
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from support import install_dependency_stubs
@@ -51,6 +53,11 @@ class FakeRequest:
 
 
 class AuthOAuthRouteTests(unittest.TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict("os.environ", {"HOME": root, "USERPROFILE": root, "GATEWAY_DATABASE_URL": ""}))
+        self.enterContext(patch("gateway_mcp.services.oauth_client_registry.Path.home", return_value=Path(root)))
+
     def test_authorization_server_metadata_is_json(self) -> None:
         from gateway_mcp.routes.auth import register_auth_routes
 
@@ -115,7 +122,7 @@ class AuthOAuthRouteTests(unittest.TestCase):
         fake = FakeMcp()
         register_auth_routes(fake)
 
-        with patch("gateway_mcp.services.auth.jwt.encode", return_value="encoded-client"):
+        with patch("gateway_mcp.services.auth.secrets.token_urlsafe", return_value="A" * 32):
             response = asyncio.run(
                 fake.routes["/oauth/register"]["func"](
                     FakeRequest(method="POST", json_body={"redirect_uris": ["http://127.0.0.1/callback"]})
@@ -124,7 +131,7 @@ class AuthOAuthRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.body["token_endpoint_auth_method"], "none")
-        self.assertEqual(response.body["client_id"], "gateway-client.encoded-client")
+        self.assertEqual(response.body["client_id"], "gateway-client.r1." + "A" * 32)
         self.assertIn("refresh_token", response.body["grant_types"])
 
     def test_discovery_dcr_and_authorize_work_as_one_flow(self) -> None:
