@@ -8,12 +8,16 @@ import threading
 import urllib.request
 import urllib.error
 
-CHAT = 'chat68282'
 PORTAL = 'https://akmetron.bitrix24.ru'
 
 
+def chat_dialog():
+    value = os.environ.get('GATEWAY_ACTIVITY_DIALOG_ID', 'chat68282')
+    return value if re.fullmatch(r'chat[1-9][0-9]{0,15}', value) else None
+
+
 def configured():
-    return os.getenv('GATEWAY_ACTIVITY_NOTIFICATIONS','').casefold() in {'1','true'}
+    return chat_dialog() is not None and os.getenv('GATEWAY_ACTIVITY_NOTIFICATIONS','').casefold() in {'1','true'}
 
 
 def credential_url():
@@ -29,7 +33,8 @@ def credential_url():
 
 
 def send(text):
-    if not isinstance(text,str) or not 1 <= len(text) <= 1800:
+    dialog = chat_dialog()
+    if dialog is None or not isinstance(text,str) or not 1 <= len(text) <= 1800:
         return {'outcome':'rejected'}
     try:
         url = credential_url()
@@ -40,7 +45,7 @@ def send(text):
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        data=json.dumps({'DIALOG_ID':CHAT,'MESSAGE':text,'SYSTEM':'N','URL_PREVIEW':'N'},ensure_ascii=False).encode()
+        data=json.dumps({'DIALOG_ID':dialog,'MESSAGE':text,'SYSTEM':'N','URL_PREVIEW':'N'},ensure_ascii=False).encode()
         try:
             response=opener.open(urllib.request.Request(url,data=data,headers={'Content-Type':'application/json'}),timeout=6)
         except urllib.error.HTTPError as exc:

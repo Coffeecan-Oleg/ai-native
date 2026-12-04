@@ -65,6 +65,9 @@ def render(actor,data,token,*,saved=False,error='',transport=False,names=None,cr
     checks=''.join(f'<dt>{e(title)}</dt><dd>{e(value)}</dd>' for title,value in explanation['checks'])
     preview_options=''.join(f'<option value="{key}"'+(' selected' if key==preview_category else '')+f'>{e(title)}</option>' for key,(title,_) in CATEGORIES.items())
     preview=preview_message(preview_category)
+    dialog = activity_delivery.chat_dialog()
+    recipient = (f'<a href="{activity_delivery.PORTAL}/online/?IM_DIALOG={dialog}">служебный чат {dialog[4:]}</a>'
+                 if dialog else 'проверьте номер чата в настройках сервера')
     choices=''.join(f'<label class="notice-choice"><input type="checkbox" name="category" value="{key}"'+(' checked' if key in settings['categories'] else '')+f'><span>{e(title)}<small>{e(description)}</small></span></label>' for key,(title,description) in CATEGORIES.items())
     rows=''
     for row in data['rows']:
@@ -79,7 +82,7 @@ def render(actor,data,token,*,saved=False,error='',transport=False,names=None,cr
     {message}<section class="notice-summary" aria-label="Состояние рассылки"><article><strong>{e(mode)}</strong><p>Уведомления о действиях</p></article><article><strong>{counts.get('pending',0)}</strong><p>Ожидают отправки</p></article><article><strong>{sum(counts.get(k,0) for k in ('failed','unknown','expired'))}</strong><p>Требуют внимания</p></article></section>
     <section class="panel notice-readiness"><h2>Что сейчас происходит</h2><p role="status">{e(explanation['advice'])}</p><dl>{checks}</dl><p class="small">Проверка на этой странице не отправляет сообщения и не обращается к Битрикс24. Доступный файл и свежий ответ процесса ещё не подтверждают доставку. Старые ошибки в журнале не означают, что новые сообщения сейчас не отправляются.</p></section>
     <section class="panel notice-preview" id="notification-preview"><h2>Пример сообщения без отправки</h2><p>Все имена и события ниже вымышлены. Можно посмотреть пример до подключения вебхука. Выбор примера не меняет сохранённые категории.</p><form method="get" action="{PATH}#notification-preview"><label>Пример для категории<select name="preview_category">{preview_options}</select></label><button class="secondary" type="submit">Показать пример</button></form><pre aria-label="Пример уведомления">{e(preview)}</pre><p class="small">Сначала сохраните изменения в форме ниже: выбор другого примера обновляет страницу.</p></section>
-    <section class="panel notice-settings"><h2>Что отправлять</h2><p>Получатель: <a href="https://akmetron.bitrix24.ru/online/?IM_DIALOG=chat68282">служебный чат 68282</a>. Отправитель — системная учётная запись. Вебхук здесь не отображается.</p>
+    <section class="panel notice-settings"><h2>Что отправлять</h2><p>Получатель: {recipient}. Отправитель — системная учётная запись. Вебхук здесь не отображается.</p>
     <form method="post" action="{PATH}/settings">{_hidden('csrf',token)}{_hidden('revision',settings['revision'])}
     <label class="notice-choice"><input type="checkbox" name="enabled" value="yes"{' checked' if settings['enabled'] else ''}><span>Отправлять уведомления в чат<small>Общий выключатель для действий сотрудников. Журнал Платформы продолжает работать.</small></span></label>
     <div class="notice-grid">{choices}</div><label>Как часто отправлять накопленные события<select name="interval">{options}</select></label>

@@ -101,6 +101,20 @@ class TransportTests(unittest.TestCase):
         request=opener.open.call_args.args[0]
         self.assertEqual(json.loads(request.data)['DIALOG_ID'],'chat68282')
 
+    def test_configured_group_receives_the_message(self):
+        class Response(io.BytesIO):status=200
+        opener=Mock();opener.open.return_value=Response(b'{"result":123}')
+        with patch.dict(os.environ,{'GATEWAY_ACTIVITY_DIALOG_ID':'chat12345'}), patch.object(delivery,'credential_url',return_value='https://example.invalid/test'), patch.object(delivery.urllib.request,'build_opener',return_value=opener):
+            self.assertEqual(delivery.send('test')['outcome'],'sent')
+        self.assertEqual(json.loads(opener.open.call_args.args[0].data)['DIALOG_ID'],'chat12345')
+
+    def test_invalid_group_stops_delivery(self):
+        for value in ('','466','chat0','chat123&x=1'):
+            with self.subTest(value=value), patch.dict(os.environ,{'GATEWAY_ACTIVITY_DIALOG_ID':value,'GATEWAY_ACTIVITY_NOTIFICATIONS':'true'}), patch.object(delivery,'credential_url') as credential:
+                self.assertFalse(delivery.configured())
+                self.assertEqual(delivery.send('test'),{'outcome':'rejected'})
+                credential.assert_not_called()
+
     def test_lifespan_starts_only_after_success_and_stops(self):
         calls=[]; stop=Mock()
         async def app(scope,receive,send):
@@ -131,12 +145,13 @@ class RouteTests(unittest.TestCase):
         actor=GatewayActor(subject=SUBJECT,scopes=('access:admin',))
         settings={'enabled':False,'categories':list(events.CATEGORIES),'revision':1,'interval_seconds':60}
         data={'settings':settings,'counts':{},'rows':[]}
-        with patch.object(ui,'_cookie',side_effect=lambda r,t:r):
+        with patch.dict(os.environ,{'GATEWAY_ACTIVITY_DIALOG_ID':'chat12345'}), patch.object(ui,'_cookie',side_effect=lambda r,t:r):
             response=ui.render(actor,data,'<token>',transport=False)
         text=response.body.decode() if isinstance(response.body,bytes) else response.body
         for expected in ['Выключены','Сохранить настройки','Применение навыков','Чтение навыков','Уже начатая отправка может завершиться']:
             self.assertIn(expected,text)
         self.assertNotIn('<token>',text)
+        self.assertIn('IM_DIALOG=chat12345">служебный чат 12345</a>',text)
 
 
 if __name__=='__main__':unittest.main()
