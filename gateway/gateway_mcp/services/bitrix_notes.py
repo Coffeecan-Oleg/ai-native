@@ -1,4 +1,5 @@
-"""Read two employee instructions from Bitrix24 with the caller's own OAuth grant."""
+"""Read live Bitrix24 knowledge with the caller's own portal grant."""
+from html.parser import HTMLParser
 import json
 import re
 import time
@@ -10,6 +11,8 @@ from gateway_mcp.services.knowledge import _snippet
 
 PATHS = {'bitrix24/notes/489.md': 489, 'bitrix24/notes/531.md': 531}
 ROUTE = {'transport': 'bitrix24-rest', 'name': 'note.document.get'}
+SEARCH_ROUTE = {'transport': 'bitrix24-rest', 'name': 'note.document.search.list'}
+RECONNECT = 'Откройте «Платформу Акметрон» в Битрикс24 под своей учётной записью и повторите поиск. Если ошибка сохраняется, попросите администратора проверить право приложения на Базу знаний (note).'
 DENIED = {'BITRIX_REST_V3_EXCEPTION_ACCESSDENIEDEXCEPTION',
           'BITRIX_REST_V3_EXCEPTION_ENTITYNOTFOUNDEXCEPTION'}
 # Links verified against the published table of contents. If a heading changes,
@@ -51,6 +54,14 @@ class SourceUnavailable(RuntimeError):
     """A safe public reason, without request content, upstream errors or credentials."""
 
 
+def guide_question(path, query):
+    key = PATHS[path]
+    text = query.rstrip('?.!').strip().casefold()
+    return bool(text) and any(text == alias.strip().casefold()
+                              for (doc, _), (_, aliases) in SECTIONS.items() if doc == key
+                              for alias in aliases.split('?'))
+
+
 def _token(subject):
     from gateway_mcp.services.storage import get_user_oauth_token
     member, user = identity.parse_subject(subject)
@@ -71,17 +82,17 @@ def _token(subject):
         raise SourceUnavailable('bitrix_notes_reconnect_required') from None
 
 
-def _item(actor, doc_id):
+def _rest(actor, route, fields):
     token = _token(actor.subject)
     try:
-        permit = external_limits.require(ROUTE, actor)
-        external_limits.consume(permit, ROUTE, actor)
+        permit = external_limits.require(route, actor)
+        external_limits.consume(permit, route, actor)
         with httpx.Client(follow_redirects=False, trust_env=False, timeout=4) as client:
-            with client.stream('POST', f'https://{identity.PORTAL}/rest/api/note.document.get',
-                               json={'id': doc_id, 'auth': token}) as response:
+            with client.stream('POST', f'https://{identity.PORTAL}/rest/api/{route["name"]}',
+                               json={**fields, 'auth': token}) as response:
                 status = response.status_code
                 if status in (429, 503):
-                    external_limits.cooldown(ROUTE, external_limits.retry_after(response.headers.get('Retry-After')))
+                    external_limits.cooldown(route, external_limits.retry_after(response.headers.get('Retry-After')))
                     raise SourceUnavailable('bitrix_notes_unavailable')
                 buf = bytearray()
                 for chunk in response.iter_bytes():
@@ -97,26 +108,75 @@ def _item(actor, doc_id):
             raise SourceUnavailable('bitrix_notes_reconnect_required')
         if status != 200 or error:
             raise SourceUnavailable('bitrix_notes_unavailable')
-        item = payload['result']['item']
-        if item['id'] != doc_id or item['collectionId'] != 29 or item['state'] != 'live':
-            return None
-        if not isinstance(item['markdown'], str) or not isinstance(item['title'], str):
+        result = payload['result']
+        if not isinstance(result, dict):
             raise SourceUnavailable('bitrix_notes_unavailable')
-        return item
+        return result
     except (httpx.HTTPError, external_limits.LimitError, ValueError, TypeError, AttributeError, KeyError):
         raise SourceUnavailable('bitrix_notes_unavailable') from None
 
 
-def read(actor, space, path):
-    if not identity.notes_enabled() or path not in PATHS:
+def document_id(path):
+    match = re.fullmatch(r'bitrix24/notes/([1-9][0-9]{0,17})\.md', path) if isinstance(path, str) else None
+    return int(match[1]) if match else None
+
+
+def read(actor, space, path, *, all_bases=False):
+    key = document_id(path) if all_bases else PATHS.get(path)
+    if not identity.notes_enabled() or key is None:
         raise PermissionError('corporate_knowledge_document_denied')
-    item = _item(actor, PATHS[path])
-    if item is None:
+    result = _rest(actor, ROUTE, {'id':key})
+    item = result.get('item') if result is not None else None
+    if not isinstance(item, dict) or type(item.get('id')) is not int or item['id'] != key or item.get('state') != 'live':
         raise PermissionError('corporate_knowledge_document_denied')
+    if not all_bases and item.get('collectionId') != 29:
+        raise PermissionError('corporate_knowledge_document_denied')
+    if not isinstance(item.get('markdown'), str) or not isinstance(item.get('title'), str):
+        raise SourceUnavailable('bitrix_notes_unavailable')
     return {'space': space, 'path': path, 'id': f'bitrix24-note-{item["id"]}',
             'title': item['title'], 'content': item['markdown'], 'kind': 'note',
             'source_url': f'https://{identity.PORTAL}/note/document/{item["id"]}/',
             'updated_at': item.get('contentUpdatedAt') or ''}
+
+
+class _SnippetText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def search_portal(actor, space, query, limit):
+    """Search the portal index once. It authorises every returned hit for this user."""
+    result = _rest(actor, SEARCH_ROUTE, {'query':query, 'pagination':{'limit':limit}})
+    if result is None:
+        raise SourceUnavailable('bitrix_notes_access_denied')
+    if not isinstance(result.get('items'), list) or type(result.get('hasMore')) is not bool:
+        raise SourceUnavailable('bitrix_notes_unavailable')
+    hits = []
+    seen = set()
+    for row in result['items'][:limit]:
+        if not isinstance(row, dict):
+            raise SourceUnavailable('bitrix_notes_unavailable')
+        key, title = row.get('documentId'), row.get('title')
+        if type(key) is not int or not 1 <= key < 10**18 or not isinstance(title, str):
+            raise SourceUnavailable('bitrix_notes_unavailable')
+        if key in seen:
+            continue
+        seen.add(key)
+        snippet = _SnippetText()
+        try:
+            snippet.feed(str(row.get('snippet') or '')[:4096])
+            snippet.close()
+        except (ValueError, AssertionError):
+            snippet.parts.clear()
+        hits.append({'space':space, 'kind':'note', 'path':f'bitrix24/notes/{key}.md',
+                     'id':f'bitrix24-note-{key}', 'title':title, 'snippet':''.join(snippet.parts)[:800],
+                     'source_url':f'https://{identity.PORTAL}/note/document/{key}/',
+                     'score':90-len(hits)})
+    return hits, result['hasMore'] or len(result['items']) > limit
 
 
 def sections(markdown):

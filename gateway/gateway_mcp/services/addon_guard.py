@@ -172,7 +172,10 @@ def check_call(actor, name, arguments):
                   "gateway_knowledge_document_put", "gateway_knowledge_search"}:
         space = _space(profile, actor, arguments.get("space", ""))
         if name == "gateway_knowledge_document_get":
-            _document(profile, space, arguments.get("document", ""))
+            from gateway_mcp.services.corporate_access import personal_note_path
+            path = arguments.get("document", "")
+            if not personal_note_path(profile, space, path):
+                _document(profile, space, path)
         elif name == "gateway_knowledge_document_put":
             path = arguments.get("path", "")
             spec = _document(profile, space, path)
@@ -214,6 +217,9 @@ def filter_result(actor, name, result, profile):
     def fail(code, required_scope=None):
         from mcp.types import TextContent
         payload = {'ok': False, 'error': code}
+        if code == 'bitrix_notes_reconnect_required':
+            from gateway_mcp.services.bitrix_notes import RECONNECT
+            payload['source_hint'] = RECONNECT
         if required_scope:
             payload.update(required_scope=required_scope,
                            reauthentication_required=required_scope == 'knowledge:read')
@@ -231,6 +237,9 @@ def filter_result(actor, name, result, profile):
     except (ValueError, TypeError):
         if getattr(root, 'isError', False):
             import re
+            if (name == 'gateway_knowledge_document_get' and
+                    content[0].text.strip().split(': ')[-1] == 'bitrix_notes_reconnect_required'):
+                return fail('bitrix_notes_reconnect_required')
             scope = re.search(r'missing required scope(?::| for [^:]+:)\s*(knowledge:read|memory:read)\b', content[0].text)
             return fail('knowledge_scope_required' if scope else 'knowledge_call_failed',
                         scope.group(1) if scope else None)
@@ -260,10 +269,13 @@ def filter_result(actor, name, result, profile):
                 payload["count"] = len(payload["spaces"])
             else:
                 def permitted(document):
+                    from gateway_mcp.services.corporate_access import personal_note_path
                     canonical = document.get("space", "")
                     if canonical == "personal:" + _personal_slug(actor):
                         canonical = "personal"
-                    return document.get("path") in profile.get("documents", {}).get(canonical, {})
+                    path = document.get("path")
+                    return (path in profile.get("documents", {}).get(canonical, {})
+                            or personal_note_path(profile, canonical, path))
                 payload["documents"] = [d for d in payload.get("documents", []) if permitted(d)]
                 payload["count"] = len(payload["documents"])
             item.text = json.dumps(payload, ensure_ascii=False)

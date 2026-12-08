@@ -432,7 +432,8 @@ def register_knowledge_tools(mcp):
     )
     async def gateway_knowledge_document_get(document: str, space: str = "") -> str:
         """Read a markdown document. Corporate entry requires knowledge:read,
-        space:organizational-awareness and an exact approved document path.
+        space:organizational-awareness and a permitted document path. For a Bitrix24
+        hit use its returned path. The portal checks the caller's own document access.
         It does not grant personal-memory access. Legacy entry keeps memory:read.
         """
         corporate, shared = _shared_read()
@@ -472,8 +473,9 @@ def register_knowledge_tools(mcp):
     ) -> str:
         """Search accessible markdown knowledge spaces and return citations.
 
-        Corporate entry requires knowledge:read and searches approved shared
-        files only, before ranking/limit. A Russian question or keywords are supported.
+        Corporate entry requires knowledge:read. It searches approved shared files
+        and, when enabled for the employee, Bitrix24 knowledge bases visible to that
+        employee. Use a short question or 3–200 characters of keywords for the portal.
         Use gateway_knowledge_document_get to read a cited result. For Bitrix24 results cite
         source_url. A partial result means an upstream source could not be checked. Set space explicitly to
         space:organizational-awareness; empty and other spaces are denied.

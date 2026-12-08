@@ -161,7 +161,17 @@ def profile(actor):
         'reader_only':True,'participant_role':'corporate-employee','spaces':[SPACE],
         'usage_projects':[], 'forbidden_operations':['delete','admin','grant','export'],
         'documents':{SPACE:documents},'resources':resources,'skill_telemetry':limits,
-        'authentication':'bitrix24','access_condition':'active internal employee'}
+        'authentication':'bitrix24','access_condition':'active internal employee',
+        'personal_bitrix_notes':(identity.notes_enabled() and 'knowledge:read' in fresh.scopes
+                                 and os.getenv('GATEWAY_BITRIX_KB_ALL_BASES','').lower() == 'true'
+                                 and fresh.subject != os.getenv('GATEWAY_KNOWLEDGE_GUIDE_SUBJECT'))}
+
+
+def personal_note_path(profile, space, document):
+    if not enabled() or profile.get('personal_bitrix_notes') is not True or space != SPACE:
+        return False
+    from gateway_mcp.services.bitrix_notes import document_id
+    return document_id(document) is not None
 
 
 def knowledge_reader(actor,path):

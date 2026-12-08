@@ -27,7 +27,7 @@ def _catalogue(actor, tool, space=access.SPACE):
     expected = knowledge.vault_root().resolve() / 'spaces' / 'organizational-awareness'
     if root.resolve() != expected or not root.is_dir():
         raise PermissionError('corporate_knowledge_root_unavailable')
-    return root.resolve(), profile['documents'][space]
+    return root.resolve(), profile['documents'][space], profile.get('personal_bitrix_notes') is True
 
 
 def _document(root, documents, document):
@@ -56,40 +56,58 @@ def _space(root, documents):
 
 
 def list_spaces(*, actor, include_personal=False):
-    root, documents = _catalogue(actor, 'gateway_knowledge_space_list')
+    root, documents, _ = _catalogue(actor, 'gateway_knowledge_space_list')
     return [_space(root, documents)]
 
 
 def space_info(*, actor, space=''):
-    root, documents = _catalogue(actor, 'gateway_knowledge_space_get', space)
+    root, documents, _ = _catalogue(actor, 'gateway_knowledge_space_get', space)
     return _space(root, documents)
 
 
 def get_document(*, actor, document, space=''):
-    root, documents = _catalogue(actor, 'gateway_knowledge_document_get', space)
+    root, documents, all_bases = _catalogue(actor, 'gateway_knowledge_document_get', space)
+    if all_bases and bitrix_notes.document_id(document) is not None:
+        return bitrix_notes.read(actor, space, document, all_bases=True)
     if document in documents and document in bitrix_notes.PATHS:
         return bitrix_notes.read(actor, space, document)
     return _document(root, documents, document)
 
 
 def search_documents(*, actor, query='', space='', limit=10, include_personal=True, include_groups=True):
-    root, documents = _catalogue(actor, 'gateway_knowledge_search', space)
+    root, documents, all_bases = _catalogue(actor, 'gateway_knowledge_search', space)
     question = SearchQuery(query)
     results = []
     warning = None
+    limit = max(1, min(int(limit), 50))
+    portal_query = query.strip()
+    more = False
+    valid_query = 3 <= len(portal_query) <= 200
+    if all_bases and valid_query:
+        try:
+            results, more = bitrix_notes.search_portal(actor, space, portal_query, limit)
+        except bitrix_notes.SourceUnavailable as error:
+            warning = str(error)
     # Filter at the read boundary, before ranking and limit. Never enumerate vault files.
     for name in sorted(documents):
         if name in bitrix_notes.PATHS:
+            if all_bases and not bitrix_notes.guide_question(name, portal_query):
+                continue
             if warning is None:
                 try:
-                    doc = bitrix_notes.read(actor, space, name)
+                    if all_bases:
+                        doc = bitrix_notes.read(actor, space, name, all_bases=True)
+                    else:
+                        doc = bitrix_notes.read(actor, space, name)
                 except PermissionError:
+                    results = [r for r in results if r['path'] != name]
                     continue
                 except bitrix_notes.SourceUnavailable as error:
                     warning = str(error)
                     continue
                 hit = bitrix_notes.best_section(doc, question)
                 if hit:
+                    results = [r for r in results if r['path'] != name]
                     results.append(hit)
             continue
         try:
@@ -112,9 +130,16 @@ def search_documents(*, actor, query='', space='', limit=10, include_personal=Tr
         item['snippet'] = knowledge._snippet(content, anchor)
         results.append(item)
     results.sort(key=lambda item: (item['score'], str(item.get('updated_at', '')), item['path']), reverse=True)
-    hits = results[:max(1, min(int(limit), 50))]
+    hits = results[:limit]
     payload = {'ok': True, 'count': len(hits), 'documents': hits}
     if warning:
         payload['partial'] = True
         payload['source_warning'] = warning
+        if warning == 'bitrix_notes_reconnect_required':
+            payload['source_hint'] = bitrix_notes.RECONNECT
+    elif all_bases and not valid_query:
+        payload.update(partial=True, source_warning='bitrix_notes_query_length',
+                       source_hint='Для поиска по статьям задайте вопрос или ключевые слова длиной от 3 до 200 символов.')
+    if more:
+        payload['bitrix_has_more'] = True
     return payload

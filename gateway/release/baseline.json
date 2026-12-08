@@ -398,9 +398,9 @@
       "size": 8443
     },
     "services/addon_guard.py": {
-      "sha256": "2b26ce6daae0f5b4d2675229327b0c03554d65351d733ad5fb54803ef4646520",
-      "lf_sha256": "2b26ce6daae0f5b4d2675229327b0c03554d65351d733ad5fb54803ef4646520",
-      "size": 20618
+      "sha256": "6b3ce2c715704b17e2581f33c5134c27649e4b3c060a92043cb93d9501d0dce3",
+      "lf_sha256": "6b3ce2c715704b17e2581f33c5134c27649e4b3c060a92043cb93d9501d0dce3",
+      "size": 21379
     },
     "services/admin_metrics.py": {
       "sha256": "4fb60445753ddb56da95fe79de2aae2ec2a855ca9a78e40966e8eea5fb451439",
@@ -713,14 +713,14 @@
       "size": 12966
     },
     "services/corporate_access.py": {
-      "sha256": "6e34c42cfd900983de4de832ebd4a3662fc3fbeddcf9f3765e6e226473673bc7",
-      "lf_sha256": "6e34c42cfd900983de4de832ebd4a3662fc3fbeddcf9f3765e6e226473673bc7",
-      "size": 11144
+      "sha256": "6dc564f6bab262a3df1401927f8ea53b46a8aeff7c04108ff7ddc30ef815ddeb",
+      "lf_sha256": "6dc564f6bab262a3df1401927f8ea53b46a8aeff7c04108ff7ddc30ef815ddeb",
+      "size": 11711
     },
     "services/corporate_knowledge.py": {
-      "sha256": "24ad68b198999c6dec9f5401831f54ae4a354e7fc2b535800c8730a19e5dfaf3",
-      "lf_sha256": "24ad68b198999c6dec9f5401831f54ae4a354e7fc2b535800c8730a19e5dfaf3",
-      "size": 5630
+      "sha256": "b1757e4f91b5790b0e8d9b4c7b0ec4c1379a9a5518a6e52dc0d49c4118e22444",
+      "lf_sha256": "b1757e4f91b5790b0e8d9b4c7b0ec4c1379a9a5518a6e52dc0d49c4118e22444",
+      "size": 7068
     },
     "services/platforma_clients.py": {
       "sha256": "510d68a880e41345a5df076265b1541857422ed481dd0c80ffcb14181b6c6ad6",
@@ -783,9 +783,9 @@
       "size": 4376
     },
     "tools/knowledge.py": {
-      "sha256": "9296668aa479ba2ea84166f2ad8fdf60959d20acab59870a9bd73a7b0186b3f4",
-      "lf_sha256": "9296668aa479ba2ea84166f2ad8fdf60959d20acab59870a9bd73a7b0186b3f4",
-      "size": 26672
+      "sha256": "d6191df2718bb3804cf543e99ea3df32b88ff0900bc93b85f498393c5fb89907",
+      "lf_sha256": "d6191df2718bb3804cf543e99ea3df32b88ff0900bc93b85f498393c5fb89907",
+      "size": 26860
     },
     "tools/memory.py": {
       "sha256": "a8357a2296be24f90c24d43150e828340a1e58c63d4939243b73991614925d8c",
@@ -1053,9 +1053,9 @@
       "size": 4707
     },
     "services/bitrix_notes.py": {
-      "sha256": "0bb896e6b79a71dac389f6ebd9458085f02469050e5c902ade4cbedb40bbfb9f",
-      "lf_sha256": "0bb896e6b79a71dac389f6ebd9458085f02469050e5c902ade4cbedb40bbfb9f",
-      "size": 8983
+      "sha256": "83e856bcf20cc2971ed52b815554dde6ad2ee2384683b0cb4d475d308ec5aeb0",
+      "lf_sha256": "83e856bcf20cc2971ed52b815554dde6ad2ee2384683b0cb4d475d308ec5aeb0",
+      "size": 11994
     },
     "services/oauth_client_registry.py": {
       "sha256": "92e1c65dc614c7aa7d2fecfe8e0efe5968b0ed13884148c384511ca6dba36020",

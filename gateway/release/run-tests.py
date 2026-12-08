@@ -9,7 +9,7 @@ names+=['test_audit_user_names','test_skill_acceptance_examples']
 names+=['test_external_limits']
 names+=['test_external_safety']
 names+=['test_integration_status']
-names+=['test_bitrix_note_search']
+names+=['test_bitrix_note_search','test_bitrix_notes_all_bases']
 with tempfile.TemporaryDirectory() as temp:
     root=Path(temp)
     shutil.copytree(source/'tests',root/'tests',ignore=shutil.ignore_patterns('__pycache__'))
