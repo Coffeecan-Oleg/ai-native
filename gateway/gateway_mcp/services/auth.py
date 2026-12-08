@@ -1,11 +1,14 @@
 import base64
+import asyncio
 import hashlib
+import hmac
 import ipaddress
 import os
+import re
 import secrets
 import socket
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -16,12 +19,15 @@ from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 
 from gateway_mcp.services.observability import record_auth_failure
+from gateway_mcp.services.oauth_client_registry import get_registration, save_registration
+from gateway_mcp.services.oauth_limits import limit_oauth_actor
 from gateway_mcp.services.policy import (
     GatewayActor,
     actor_from_claims,
     actor_from_user_info,
     has_scope,
     is_user_allowed,
+    _optional_token_list,
 )
 from gateway_mcp.services.storage import (
     consume_gateway_oauth_refresh_token,
@@ -47,6 +53,7 @@ _OAUTH_REFRESH_TOKENS: dict[str, dict[str, Any]] = {}
 _REVOKED_ACCESS_TOKENS: dict[str, float] = {}
 _CIMD_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 OAUTH_CLIENT_ID_PREFIX = "gateway-client."
+REGISTERED_CLIENT_PREFIX = OAUTH_CLIENT_ID_PREFIX + "r1."
 OAUTH_REFRESH_TOKEN_PREFIX = "gateway-refresh."
 DEFAULT_SUPPORTED_SCOPES = [
     "access:admin",
@@ -77,6 +84,7 @@ DEFAULT_SUPPORTED_SCOPES = [
     "google_sheets:write",
     "infra:read",
     "infra:ssh:exec",
+    "knowledge:read",
     "mail:read",
     "mail:send",
     "llm:proxy",
@@ -87,6 +95,7 @@ DEFAULT_SUPPORTED_SCOPES = [
     "notifications:read",
     "notifications:write",
     "openrouter:audio",
+    "platforma:read",
     "process:read",
     "privacy:use",
     "skills:read",
@@ -96,6 +105,7 @@ DEFAULT_SUPPORTED_SCOPES = [
     "telegram:write",
     "tools:call",
     "tools:read",
+    "unisender:read",
     "tracker:read",
     "tracker:write",
     "webmaster:read",
@@ -144,7 +154,11 @@ def supported_scopes() -> list[str]:
         return [
             scope.strip() for scope in raw.replace(",", " ").split() if scope.strip()
         ]
-    return list(DEFAULT_SUPPORTED_SCOPES)
+    from gateway_mcp.services import bitrix_identity, corporate_access
+    scopes = list(DEFAULT_SUPPORTED_SCOPES)
+    if bitrix_identity.deals_enabled():
+        scopes.append(corporate_access.DEAL_SCOPE)
+    return scopes
 
 
 def jwt_secret() -> str:
@@ -164,10 +178,15 @@ def refresh_token_ttl_seconds() -> int:
     return int(os.getenv("GATEWAY_REFRESH_TOKEN_TTL_SECONDS", "31536000"))
 
 
+class GatewayAuthSettings(AuthSettings):
+    # RFC 8414 requires an exact issuer match, including the absence of a trailing slash.
+    model_config = {"url_preserve_empty_path": True}
+
+
 def mcp_auth_settings() -> AuthSettings | None:
     if not auth_enabled():
         return None
-    return AuthSettings(
+    return GatewayAuthSettings(
         issuer_url=issuer_url(),
         resource_server_url=resource_url(),
         required_scopes=supported_scopes(),
@@ -177,7 +196,11 @@ def mcp_auth_settings() -> AuthSettings | None:
 class GatewayJwtVerifier:
     async def verify_token(self, token: str) -> AccessToken | None:
         try:
-            claims = verify_gateway_token_claims(token)
+            from gateway_mcp.services.bitrix_identity import enabled as bitrix_enabled
+            claims = (await asyncio.to_thread(verify_gateway_token_claims,token)
+                      if bitrix_enabled() else verify_gateway_token_claims(token))
+            if claims.get('browser_channel') is not None:
+                raise PermissionError('browser_session_cannot_authorize_mcp')
         except Exception as exc:  # noqa: BLE001 - authentication boundary fails closed
             record_auth_failure(exc.__class__.__name__)
             return None
@@ -251,12 +274,16 @@ def current_actor() -> GatewayActor:
 
 def require_scope(required_scope: str, *, tool: str) -> GatewayActor:
     actor = current_actor()
+    if actor.tool_allowlist is not None and tool not in actor.tool_allowlist:
+        raise PermissionError(f"tool is outside delegated OAuth allowlist: {tool}")
     if has_scope(actor, required_scope):
         return actor
     raise PermissionError(f"missing required scope for {tool}: {required_scope}")
 
 
-def mint_gateway_token(actor: GatewayActor, *, ttl_seconds: int | None = None) -> str:
+def mint_gateway_token(actor: GatewayActor, *, ttl_seconds: int | None = None, browser_channel: str | None = None) -> str:
+    if browser_channel not in (None,'bitrix24-frame'):
+        raise ValueError('invalid_browser_channel')
     now = int(time.time())
     exp = now + (ttl_seconds if ttl_seconds is not None else token_ttl_seconds())
     claims = {
@@ -272,6 +299,12 @@ def mint_gateway_token(actor: GatewayActor, *, ttl_seconds: int | None = None) -
         "login": actor.login,
         "yandex_id": actor.yandex_id,
     }
+    if actor.scope_ceiling is not None:
+        claims["scope_ceiling"] = list(actor.scope_ceiling)
+    if actor.tool_allowlist is not None:
+        claims["tool_allowlist"] = list(actor.tool_allowlist)
+    if browser_channel is not None:
+        claims['browser_channel'] = browser_channel
     return jwt.encode(claims, jwt_secret(), algorithm="HS256")
 
 
@@ -347,16 +380,9 @@ def register_oauth_client(metadata: dict[str, Any]) -> dict[str, Any]:
         "application_type": str(metadata.get("application_type") or "native"),
         "iat": now,
     }
-    client_id = OAUTH_CLIENT_ID_PREFIX + jwt.encode(
-        {
-            "typ": "gateway_oauth_client",
-            "iat": now,
-            "exp": now + int(os.getenv("GATEWAY_OAUTH_CLIENT_TTL_SECONDS", "7776000")),
-            "metadata": client_metadata,
-        },
-        jwt_secret(),
-        algorithm="HS256",
-    )
+    client_id = REGISTERED_CLIENT_PREFIX + secrets.token_urlsafe(24)
+    expires = now + int(os.getenv("GATEWAY_OAUTH_CLIENT_TTL_SECONDS", "7776000"))
+    save_registration(_client_lookup_key(client_id), client_metadata, expires)
     return {
         "client_id": client_id,
         "client_id_issued_at": now,
@@ -364,7 +390,15 @@ def register_oauth_client(metadata: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _client_lookup_key(client_id: str) -> str:
+    return hmac.new(jwt_secret().encode(), client_id.encode(), hashlib.sha256).hexdigest()
+
+
 def decode_oauth_client(client_id: str) -> dict[str, Any]:
+    if client_id.startswith(REGISTERED_CLIENT_PREFIX):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32}", client_id.removeprefix(REGISTERED_CLIENT_PREFIX)):
+            raise ValueError("invalid OAuth client_id")
+        return get_registration(_client_lookup_key(client_id))
     if not client_id.startswith(OAUTH_CLIENT_ID_PREFIX):
         raise ValueError("unknown OAuth client_id")
     token = client_id.removeprefix(OAUTH_CLIENT_ID_PREFIX)
@@ -384,6 +418,8 @@ async def validate_oauth_redirect_uri(
         if not cimd_enabled():
             raise ValueError("CIMD client registration is disabled")
         metadata = await fetch_oauth_client_metadata(client_id)
+    elif client_id.startswith(REGISTERED_CLIENT_PREFIX):
+        metadata = await asyncio.to_thread(decode_oauth_client, client_id)
     else:
         metadata = decode_oauth_client(client_id)
     allowed = {str(uri) for uri in metadata.get("redirect_uris", [])}
@@ -421,7 +457,9 @@ async def build_oauth_authorization_redirect(params: dict[str, str]) -> str:
         },
         ttl_seconds=600,
     )
-    return build_yandex_authorize_url(oauth_state)
+    from gateway_mcp.services import bitrix_identity
+    return (bitrix_identity.authorize_url(oauth_state) if bitrix_identity.enabled()
+            else build_yandex_authorize_url(oauth_state))
 
 
 async def fetch_oauth_client_metadata(client_id: str) -> dict[str, Any]:
@@ -549,11 +587,12 @@ def exchange_mcp_authorization_code(
         groups=tuple(actor_data.get("groups") or ()),
         scopes=tuple(actor_data.get("scopes") or ()),
     )
-    _validate_requested_scopes(str(payload.get("scope") or ""))
+    requested_scopes = _validate_requested_scopes(str(payload.get("scope") or ""))
     return _issue_oauth_tokens(
         actor=actor,
         client_id=client_id,
         resource=expected_resource,
+        requested_scopes=requested_scopes or None,
     )
 
 
@@ -578,6 +617,16 @@ def exchange_mcp_refresh_token(
         actor_data = json.loads(actor_data)
     if not isinstance(actor_data, dict):
         raise TypeError("refresh token has no actor")
+    from gateway_mcp.services import bitrix_identity, corporate_access
+    if bitrix_identity.enabled():
+        if not bitrix_identity.is_subject(actor_data.get('subject','')):
+            raise PermissionError('corporate_bitrix_login_required')
+        actor = corporate_access.fresh_actor(actor_data['subject'],
+            ceiling=_optional_token_list(actor_data,'scope_ceiling'),
+            tools=_optional_token_list(actor_data,'tool_allowlist'))
+        return _issue_oauth_tokens(actor=actor,client_id=client_id,resource=expected_resource)
+    if bitrix_identity.is_subject(actor_data.get('subject','')):
+        raise PermissionError('bitrix_login_disabled')
     user_info = {
         "id": str(actor_data.get("yandex_id") or ""),
         "uid": str(actor_data.get("yandex_id") or ""),
@@ -586,8 +635,17 @@ def exchange_mcp_refresh_token(
         "email": str(actor_data.get("email") or ""),
     }
     if not is_user_allowed(user_info):
-        raise PermissionError("Gateway user is no longer allowed")
-    actor = actor_from_user_info(user_info)
+        from gateway_mcp.services.platforma_onboarding import waiting_room_actor
+        actor = waiting_room_actor(user_info)
+        if actor is None:
+            raise PermissionError("Gateway user is no longer allowed")
+    else:
+        actor = actor_from_user_info(user_info)
+    actor = replace(
+        actor,
+        scope_ceiling=_optional_token_list(actor_data, "scope_ceiling"),
+        tool_allowlist=_optional_token_list(actor_data, "tool_allowlist"),
+    )
     return _issue_oauth_tokens(
         actor=actor,
         client_id=client_id,
@@ -614,8 +672,10 @@ def revoke_mcp_oauth_token(token: str) -> None:
 
 
 def _issue_oauth_tokens(
-    *, actor: GatewayActor, client_id: str, resource: str
+    *, actor: GatewayActor, client_id: str, resource: str,
+    requested_scopes: list[str] | None = None,
 ) -> dict[str, Any]:
+    actor = limit_oauth_actor(actor, requested_scopes)
     refresh_token = OAUTH_REFRESH_TOKEN_PREFIX + secrets.token_urlsafe(48)
     expires_at = time.time() + refresh_token_ttl_seconds()
     actor_data = actor_payload(actor)
@@ -965,11 +1025,15 @@ async def login_with_yandex_code(code: str) -> tuple[GatewayActor, str]:
     token_payload = await exchange_yandex_code(code)
     yandex_token = str(token_payload["access_token"])
     user_info = await fetch_yandex_user_info(yandex_token)
+    from gateway_mcp.services.platforma_onboarding import waiting_room_actor, web_login_actor
     if not is_user_allowed(user_info):
-        record_auth_failure("user_not_allowed")
-        raise PermissionError("Yandex user is not allowed by Gateway policy")
-
-    actor = actor_from_user_info(user_info)
+        actor = waiting_room_actor(user_info)
+        if actor is None:
+            record_auth_failure("user_not_allowed")
+            raise PermissionError("Yandex user is not allowed by Gateway policy")
+    else:
+        actor = actor_from_user_info(user_info)
+    actor = web_login_actor(actor)
     _save_yandex_actor_token(
         actor_subject=actor.subject,
         actor=actor,
@@ -1154,4 +1218,10 @@ def actor_payload(actor: GatewayActor) -> dict[str, Any]:
     payload = asdict(actor)
     payload["groups"] = list(actor.groups)
     payload["scopes"] = list(actor.scopes)
+    for field in ("scope_ceiling", "tool_allowlist"):
+        value = getattr(actor, field)
+        if value is None:
+            payload.pop(field)
+        else:
+            payload[field] = list(value)
     return payload
