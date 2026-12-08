@@ -154,7 +154,11 @@ def supported_scopes() -> list[str]:
         return [
             scope.strip() for scope in raw.replace(",", " ").split() if scope.strip()
         ]
-    return list(DEFAULT_SUPPORTED_SCOPES)
+    from gateway_mcp.services import bitrix_identity, corporate_access
+    scopes = list(DEFAULT_SUPPORTED_SCOPES)
+    if bitrix_identity.deals_enabled():
+        scopes.append(corporate_access.DEAL_SCOPE)
+    return scopes
 
 
 def jwt_secret() -> str:

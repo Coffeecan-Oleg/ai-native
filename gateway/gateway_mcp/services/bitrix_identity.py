@@ -109,8 +109,43 @@ def notes_enabled():
     return enabled() and os.getenv('GATEWAY_BITRIX_KB_READ', '').lower() == 'true'
 
 
+def deals_enabled():
+    return enabled() and os.getenv('GATEWAY_BITRIX_DEALS_READ', '').lower() == 'true'
+
+
 def _allowed_scopes(scopes):
-    return scopes == {'user_brief'} or (notes_enabled() and scopes == {'user_brief', 'note'})
+    allowed = {'user_brief'}
+    if notes_enabled():
+        allowed.add('note')
+    if enabled() and os.getenv('GATEWAY_BITRIX_DEALS_READ', '').lower() in {'true', 'login-only'}:
+        allowed.add('crm')
+    return 'user_brief' in scopes and scopes <= allowed
+
+
+class PersonalGrantError(RuntimeError):
+    """Safe reason for a missing or unusable employee portal grant."""
+
+
+def personal_token(subject, required_scope):
+    from gateway_mcp.services.storage import get_user_oauth_token
+    member, user = parse_subject(subject)
+    require_member(member)
+    try:
+        record = get_user_oauth_token(PROVIDER, subject)
+    except Exception:
+        raise PersonalGrantError('unavailable') from None
+    try:
+        scopes = set(record['scopes'])
+        envelope = json.loads(record['access_token'])
+        token = envelope['access_token']
+        if (_allowed_scopes(scopes) and required_scope in scopes
+                and envelope['member_id'] == member and record['metadata']['user_id'] == user
+                and record['metadata']['portal'] == PORTAL and envelope['expires_at'] > time.time()
+                and isinstance(token, str) and token):
+            return token
+    except (TypeError, KeyError, ValueError):
+        pass
+    raise PersonalGrantError('reconnect_required')
 
 
 def _validate_tokens(data, expected_member=''):

@@ -2,7 +2,6 @@
 from html.parser import HTMLParser
 import json
 import re
-import time
 
 import httpx
 
@@ -63,23 +62,10 @@ def guide_question(path, query):
 
 
 def _token(subject):
-    from gateway_mcp.services.storage import get_user_oauth_token
-    member, user = identity.parse_subject(subject)
-    identity.require_member(member)
     try:
-        try:
-            record = get_user_oauth_token(identity.PROVIDER, subject)
-        except Exception:
-            raise SourceUnavailable('bitrix_notes_unavailable') from None
-        if not record or set(record['scopes']) != {'user_brief', 'note'}:
-            raise SourceUnavailable('bitrix_notes_reconnect_required')
-        envelope = json.loads(record['access_token'])
-        if (envelope['member_id'] != member or record['metadata']['user_id'] != user
-                or record['metadata']['portal'] != identity.PORTAL or envelope['expires_at'] <= time.time()):
-            raise SourceUnavailable('bitrix_notes_reconnect_required')
-        return envelope['access_token']
-    except (TypeError, KeyError, ValueError):
-        raise SourceUnavailable('bitrix_notes_reconnect_required') from None
+        return identity.personal_token(subject, 'note')
+    except identity.PersonalGrantError as exc:
+        raise SourceUnavailable('bitrix_notes_' + str(exc)) from None
 
 
 def _rest(actor, route, fields):

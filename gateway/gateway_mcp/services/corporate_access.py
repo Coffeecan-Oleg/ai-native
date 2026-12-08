@@ -14,6 +14,8 @@ READ_TOOLS = frozenset({'gateway_access_profile','gateway_search_tools','gateway
     'gateway_knowledge_space_get','gateway_knowledge_document_get','gateway_knowledge_search',
     'gateway_telemetry_skill_stats'})
 EVENT_TOOLS = frozenset({'gateway_telemetry_skill_started','gateway_telemetry_skill_completed','gateway_telemetry_skill_failed'})
+DEAL_SCOPE = 'deals:read'
+DEAL_TOOLS = frozenset({'gateway_deal_search', 'gateway_deal_get'})
 # Corporate entry exposes no fictional backend, including to the owner.
 READ_ROUTES = frozenset()
 WRITE_ROUTES = {}
@@ -51,6 +53,8 @@ def _scope_set(employee, actor):
     if employee['user_id'] in os.getenv('GATEWAY_BITRIX_DENIED_USER_IDS','').split(','):
         raise PermissionError('corporate_access_revoked')
     scopes = set(BASE_SCOPES)
+    if identity.deals_enabled():
+        scopes.add(DEAL_SCOPE)
     if is_owner(actor):
         scopes |= {'access:admin','access:read'}
     # Real-service access is an explicit user-ID list, never automatic membership.
@@ -99,6 +103,8 @@ def from_claims(claims):
 
 def allowed_tools(scopes):
     result = set(READ_TOOLS | EVENT_TOOLS | READ_ROUTES | set(WRITE_ROUTES))
+    if DEAL_SCOPE in scopes and identity.deals_enabled():
+        result.update(DEAL_TOOLS)
     if 'unisender:read' in scopes:
         from gateway_mcp.services.unisender_readonly import ROUTES
         result.update(ROUTES)
@@ -107,7 +113,7 @@ def allowed_tools(scopes):
 
 def delegated(actor):
     fresh = fresh_actor(actor.subject, ceiling=actor.scope_ceiling, tools=actor.tool_allowlist)
-    scopes = set(fresh.scopes) & (set(BASE_SCOPES) | {'unisender:read'})
+    scopes = set(fresh.scopes) & (set(BASE_SCOPES) | {'unisender:read', DEAL_SCOPE})
     allowed = allowed_tools(scopes)
     if fresh.tool_allowlist is not None:
         allowed.intersection_update(fresh.tool_allowlist)
@@ -148,7 +154,7 @@ def profile(actor):
     if fresh.tool_allowlist is not None:
         tools.intersection_update(fresh.tool_allowlist)
     resources = [{'id':'mcp:'+t,'kind':'tool','operations':['write' if t in EVENT_TOOLS else 'read']}
-                 for t in sorted((READ_TOOLS|EVENT_TOOLS)&tools)]
+                 for t in sorted((READ_TOOLS|EVENT_TOOLS|DEAL_TOOLS)&tools)]
     resources += [{'id':r,'kind':'backend_route','operations':['read']} for r in sorted(READ_ROUTES)]
     resources += [{'id':r,'kind':'backend_route','operations':['write']} for r in sorted(WRITE_ROUTES)]
     if 'unisender:read' in fresh.scopes:

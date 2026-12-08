@@ -83,6 +83,10 @@ def create_mcp():
     register_memory_tools(server)
     register_notification_tools(server)
     register_knowledge_tools(server)
+    from gateway_mcp.services.bitrix_identity import deals_enabled
+    if deals_enabled():
+        from gateway_mcp.tools.deals import register_deal_tools
+        register_deal_tools(server)
     register_process_tools(server)
     register_privacy_tools(server)
     register_factory_tools(server)
