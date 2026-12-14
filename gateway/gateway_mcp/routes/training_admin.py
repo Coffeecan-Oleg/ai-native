@@ -130,7 +130,8 @@ async def overview_response(actor):
         from gateway_mcp.services import corporate_access
         if corporate_access.enabled():
             from gateway_mcp.routes.corporate_ui import guide_body
-            return _page(actor, 'Платформа Акметрон', 'overview', guide_body())
+            from gateway_mcp.routes.in_app_help import attach
+            return attach(_page(actor, 'Платформа Акметрон', 'overview', guide_body()), actor, 'overview')
         profile = await to_thread(onboarding.reader_profile, actor)
         participant = await to_thread(onboarding.active_participant, actor.subject) is not None
         registry = await to_thread(read_json, tools_file(), {'tools': []})

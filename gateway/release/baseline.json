@@ -53,9 +53,9 @@
       "size": 5398
     },
     "server.py": {
-      "sha256": "e0e0a939d7778c4dbab0d83dcb00df01b3f5d67ba159098ae045005746eaeac7",
-      "lf_sha256": "e0e0a939d7778c4dbab0d83dcb00df01b3f5d67ba159098ae045005746eaeac7",
-      "size": 5411
+      "sha256": "89032f4b3ba71b4162141c85675dd48de9e1f8f244f7dda033186c0d3e3dc725",
+      "lf_sha256": "89032f4b3ba71b4162141c85675dd48de9e1f8f244f7dda033186c0d3e3dc725",
+      "size": 5508
     },
     "smoke.py": {
       "sha256": "ea87dad3d1ee651ebc691a51814a5df9dc6bff4fe7e880f21d211adab55a40d5",
@@ -208,9 +208,9 @@
       "size": 1
     },
     "routes/admin_access.py": {
-      "sha256": "fe60cd5c1a8a4fa244750e489131ef015964966ccba4aa862cc3a386ef02f6e8",
-      "lf_sha256": "4f24faad7df43ebed78de0e31423b81b294180c8c5436e1f68693244647c9cc7",
-      "size": 31874
+      "sha256": "61b59aa3a79702d16d2a7e6dd89f55990deb4785ad9e37e805ceae8d90a24199",
+      "lf_sha256": "61b59aa3a79702d16d2a7e6dd89f55990deb4785ad9e37e805ceae8d90a24199",
+      "size": 31306
     },
     "routes/admin_audit.py": {
       "sha256": "e3c4a9639b82907c2ddfccaab980bbb54bbad89c7aa44232c8641ecdc441387b",
@@ -338,9 +338,9 @@
       "size": 2443
     },
     "routes/platforma_guide.py": {
-      "sha256": "f17b28f2dc7f5cd3e608bc902f41efc0f474a7b91d6028ba89c8bbe79563f131",
-      "lf_sha256": "2bc13a1bbf4f3402bc930f5152348a5f156406b0324374955fe051c1cc8fc273",
-      "size": 20822
+      "sha256": "dafdc5a4ecab35deade40778cf548106789c603b48530d1e95e0f2e5dda15b58",
+      "lf_sha256": "dafdc5a4ecab35deade40778cf548106789c603b48530d1e95e0f2e5dda15b58",
+      "size": 20744
     },
     "routes/platforma_requests.py": {
       "sha256": "b91940d47583d76c5f2f0bdf21a1022148ae8002deb942363982ea03625b6b6a",
@@ -348,14 +348,14 @@
       "size": 18827
     },
     "routes/platforma_skills.py": {
-      "sha256": "ef957dd92ef85c584abc50cbc4c69aa8eea17740266e4614a9dfacdd1974bafa",
-      "lf_sha256": "ef957dd92ef85c584abc50cbc4c69aa8eea17740266e4614a9dfacdd1974bafa",
-      "size": 22689
+      "sha256": "4d6dc25edfc010bd94e0d29f96f6d29118d078b35771a0a1b7724c6b4afde049",
+      "lf_sha256": "4d6dc25edfc010bd94e0d29f96f6d29118d078b35771a0a1b7724c6b4afde049",
+      "size": 22900
     },
     "routes/training_admin.py": {
-      "sha256": "6bcbca7d1082e729714d756f7c3fb6ddec81bcb909ba0fdc404d125f58e54b37",
-      "lf_sha256": "45bdac661cbe507b94dae9fb9564381049808de7978e222ddcc1369ff568dc12",
-      "size": 19293
+      "sha256": "47ffac88372b517b43c337aa47e5ecb11a26e791959b3c8123a223f8543fb9ff",
+      "lf_sha256": "47ffac88372b517b43c337aa47e5ecb11a26e791959b3c8123a223f8543fb9ff",
+      "size": 19176
     },
     "services/__init__.py": {
       "sha256": "873a645de63e836e68af5dc326720d67028127f5aa916a9a992fad8ab2181438",
@@ -703,9 +703,9 @@
       "size": 24451
     },
     "services/bitrix_embed.py": {
-      "sha256": "5cc9d7b9e7ffddb14c0036640e847babf17cfed334b1f011d3bbf5c310ca9757",
-      "lf_sha256": "5cc9d7b9e7ffddb14c0036640e847babf17cfed334b1f011d3bbf5c310ca9757",
-      "size": 12485
+      "sha256": "1ceb73f07f4fefdc22039aab03158040717df3a409cec03423c94e989f7170ba",
+      "lf_sha256": "1ceb73f07f4fefdc22039aab03158040717df3a409cec03423c94e989f7170ba",
+      "size": 12566
     },
     "services/bitrix_identity.py": {
       "sha256": "500545f67cccc9065ee2dd4fa46a037fa736879e25b82ba557b6e54264bab7d1",
@@ -713,9 +713,9 @@
       "size": 14277
     },
     "services/corporate_access.py": {
-      "sha256": "42351f018331f049ed7905122842ebf99ab1444ef5262ca054d0997760fc75bf",
-      "lf_sha256": "42351f018331f049ed7905122842ebf99ab1444ef5262ca054d0997760fc75bf",
-      "size": 11984
+      "sha256": "43163234e60580695a2323168020b4f39b7ca51e62db5973d9502b1daad8fc4f",
+      "lf_sha256": "43163234e60580695a2323168020b4f39b7ca51e62db5973d9502b1daad8fc4f",
+      "size": 12011
     },
     "services/corporate_knowledge.py": {
       "sha256": "b1757e4f91b5790b0e8d9b4c7b0ec4c1379a9a5518a6e52dc0d49c4118e22444",
@@ -928,9 +928,9 @@
       "size": 18020
     },
     "routes/connection_diagnostics.py": {
-      "sha256": "dfe0a0a3b2b0d54a537c6d718b05c9cb61636aa7b6e0a760fd61132953bf0a27",
-      "lf_sha256": "dfe0a0a3b2b0d54a537c6d718b05c9cb61636aa7b6e0a760fd61132953bf0a27",
-      "size": 16911
+      "sha256": "5e397d4735297694aaca98f7d62fec8188522003489dc33431cbef4708ede017",
+      "lf_sha256": "5e397d4735297694aaca98f7d62fec8188522003489dc33431cbef4708ede017",
+      "size": 17018
     },
     "services/connection_diagnostics.py": {
       "sha256": "c9b9fb73bd45ec4c4436984835f24bf8d78c0d76de8742d651c35e0218628eab",
@@ -1086,6 +1086,21 @@
       "sha256": "4a915c0f8dff420c56da38ff75a473029024cf71c64308ba9cdcfe5c5ace61b3",
       "lf_sha256": "4a915c0f8dff420c56da38ff75a473029024cf71c64308ba9cdcfe5c5ace61b3",
       "size": 5168
+    },
+    "help_assets/in-app-help.js": {
+      "sha256": "63446b0587023b7b9376e86f3471348bbd4143399fb41e9a2b4069a231917ff2",
+      "lf_sha256": "63446b0587023b7b9376e86f3471348bbd4143399fb41e9a2b4069a231917ff2",
+      "size": 3632
+    },
+    "routes/in_app_help.py": {
+      "sha256": "e318fb9ca8d9af14f53a25c4813d5604396543d7f5c75cffb263e1484047da06",
+      "lf_sha256": "e318fb9ca8d9af14f53a25c4813d5604396543d7f5c75cffb263e1484047da06",
+      "size": 9343
+    },
+    "services/help_qwen.py": {
+      "sha256": "cbebb30ef6eca58c79b9ead38af04056b27fd4f9f44edc182b68dc7381f13b17",
+      "lf_sha256": "cbebb30ef6eca58c79b9ead38af04056b27fd4f9f44edc182b68dc7381f13b17",
+      "size": 12353
     }
   },
   "private_mounts_excluded": [

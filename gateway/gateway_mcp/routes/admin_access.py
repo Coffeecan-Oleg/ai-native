@@ -139,6 +139,9 @@ def _guard(handler):
             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         )
+        if request.url.path == "/admin":
+            from gateway_mcp.routes.in_app_help import attach
+            return attach(response, actor, "overview")
         return response
 
     return guarded

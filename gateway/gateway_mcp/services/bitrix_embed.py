@@ -150,7 +150,8 @@ def launch_page(actor):
         "script-src 'self'; connect-src 'self'; "
         "form-action 'self'; base-uri 'none'; frame-ancestors " + PORTAL_ORIGIN)
     response.headers.update(headers)
-    return response
+    from gateway_mcp.routes.in_app_help import attach
+    return attach(response, actor, "overview")
 
 
 def _panel_path(path):

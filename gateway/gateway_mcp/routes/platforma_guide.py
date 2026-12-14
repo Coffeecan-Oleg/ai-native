@@ -135,12 +135,14 @@ def _headers(nonce):
 
 
 def page_response(actor):
+    from gateway_mcp.routes.in_app_help import attach
     nonce = secrets.token_urlsafe(24)
     script = (ASSETS/'platforma-guide.js').read_text(encoding='utf-8')
     body = render_body(content())+'<script nonce="'+nonce+'">'+script+'</script>'
-    return HTMLResponse(admin_shell(title='Как это работает', active='how-it-works', actor=actor,
+    response = HTMLResponse(admin_shell(title='Как это работает', active='how-it-works', actor=actor,
         body=body, extra_head=CSS, training_reader=not onboarding.is_owner(actor), shell_width='1320px'),
         headers=_headers(nonce))
+    return attach(response, actor, 'guide', nonce)
 
 
 async def _handle(request, download=False):

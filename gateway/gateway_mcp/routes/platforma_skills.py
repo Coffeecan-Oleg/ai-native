@@ -70,7 +70,11 @@ async def _handle(request, operation):
         actor = await _actor(request)
         if actor is None:
             return login_redirect(PATH)
-        return await operation(request, actor)
+        response = await operation(request, actor)
+        if request.method == 'GET':
+            from gateway_mcp.routes.in_app_help import SECTIONS, attach
+            return attach(response, actor, SECTIONS.get(request.url.path))
+        return response
     except HTTPException as exc:
         return PlainTextResponse('Раздел недоступен. Проверь статус доступа: /join',status_code=exc.status_code)
     except PermissionError:

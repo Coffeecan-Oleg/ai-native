@@ -32,10 +32,12 @@ def _time(value):
 
 
 def _response(actor, body, status=200):
-    return HTMLResponse(admin_shell(title='Проверить подключение',active='connection-check',actor=actor,body=body,
+    from gateway_mcp.routes.in_app_help import attach
+    response = HTMLResponse(admin_shell(title='Проверить подключение',active='connection-check',actor=actor,body=body,
                         extra_head='<script defer src="'+CLIENT_PATH+'"></script>'),
                         status_code=status,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
                         'X-Content-Type-Options':'nosniff'})
+    return attach(response, actor, 'connection')
 
 
 def _report_context():
