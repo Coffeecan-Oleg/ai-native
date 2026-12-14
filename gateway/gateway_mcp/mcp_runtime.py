@@ -23,7 +23,16 @@ def _frame_app(app):
 
 class BrowserMCPServer(MCPServer):
     def streamable_http_app(self,*args,**kwargs):
-        return _frame_app(super().streamable_http_app(*args,**kwargs))
+        app = _frame_app(super().streamable_http_app(*args,**kwargs))
+        policy = os.getenv("GATEWAY_COMPANY_MCP_POLICY_FILE")
+        if not policy:
+            return app
+        from gateway_mcp.config import public_url
+        from gateway_mcp.services import auth, corporate_access
+        from gateway_mcp.services.company_connector import CompanyConnector, PATH
+        if not auth.auth_enabled() or not corporate_access.enabled() or _mcp_path().rstrip("/") == PATH:
+            raise RuntimeError("Company MCP requires a separate route and protected Bitrix24 Gateway")
+        return CompanyConnector(app, policy, public_url())
 
     def sse_app(self,*args,**kwargs):
         return _frame_app(super().sse_app(*args,**kwargs))
