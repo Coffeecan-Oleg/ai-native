@@ -286,6 +286,8 @@ def _navigation(*, active: str, is_admin: bool, training_enabled: bool = False, 
         result = group('Рабочее место', [
             ('tasks' if is_admin else 'overview', 'Рабочие задачи', '/admin?view=tasks' if is_admin else '/admin'),
             ('skill-library', 'Каталог навыков', '/platforma/skills'),
+            ('favorites', 'Избранное', '/platforma/skills?section=favorites'),
+            ('recent', 'Недавние', '/platforma/skills?section=recent'),
             ('how-it-works', 'Как это работает', '/platforma/how-it-works'),
             ('connection-check', 'Проверить подключение', '/platforma/connection'),
         ])

@@ -134,11 +134,25 @@ def _headers(nonce):
         "script-src 'nonce-"+nonce+"'; connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"}
 
 
+def _help_index(actor):
+    """Same versioned instructions for the guide, panel and the private topic selector."""
+    from gateway_mcp.routes.in_app_help import enabled, eligible
+    from gateway_mcp.services.help_qwen import TOPICS
+    if not enabled() or not eligible(actor):
+        return ''
+    cards = ''.join(
+        f'<details class="guide-topic" id="topic-{escape(key)}"><summary>{escape(title)}</summary>'
+        f'<p>{escape(body)}</p></details>'
+        for key, (title, body, _, _) in TOPICS.items() if key != 'other'
+    )
+    return '<section class="panel guide-panel"><h2>Памятка Платформы</h2>'+cards+'</section>'
+
+
 def page_response(actor):
     from gateway_mcp.routes.in_app_help import attach
     nonce = secrets.token_urlsafe(24)
     script = (ASSETS/'platforma-guide.js').read_text(encoding='utf-8')
-    body = render_body(content())+'<script nonce="'+nonce+'">'+script+'</script>'
+    body = render_body(content())+_help_index(actor)+'<script nonce="'+nonce+'">'+script+'</script>'
     response = HTMLResponse(admin_shell(title='Как это работает', active='how-it-works', actor=actor,
         body=body, extra_head=CSS, training_reader=not onboarding.is_owner(actor), shell_width='1320px'),
         headers=_headers(nonce))

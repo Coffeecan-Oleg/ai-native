@@ -1,7 +1,6 @@
 """Server-rendered workspace. Never fetch a catalogue while establishing a Bitrix frame."""
 from collections import Counter
 from html import escape
-from math import exp, sin
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -14,8 +13,25 @@ _CSS = Path(__file__).resolve().parents[1] / 'branding_assets' / 'workspace.css'
 STYLES = '<style>' + _CSS.read_text(encoding='utf-8') + '</style>'
 COPY_SCRIPT = (Path(__file__).resolve().parents[1] / 'help_assets' / 'skill-prompt.js').read_text(encoding='utf-8')
 
+WORKSPACE_SCRIPT = (Path(__file__).resolve().parents[1] / 'help_assets' / 'skill-workspace.js').read_text(encoding='utf-8')
+OUTCOMES = {
+    'meeting-protocol': 'Решения, сроки и ответственные по вашим заметкам.',
+    'akmetron-contract-diff': 'Изменения в сроках, суммах и обязательствах сторон.',
+    'akmetron-it-ticket': 'Готовый текст заявки с описанием проблемы.',
+    'akmetron-quotation-check': 'Что уточнить до отправки предложения.',
+    'akmetron-stale-deals': 'Список сделок, которые стоит проверить в первую очередь.',
+    'akmetron-meeting-email': 'Письмо с договорённостями и следующими шагами.',
+    'akmetron-supplier-shortlist': 'Список кандидатов для сравнения по вашим условиям.',
+    'akmetron-job-description': 'Текст с задачами и требованиями к кандидату.',
+    'akmetron-complaints': 'Кому передать обращение и насколько оно срочное.',
+    'plain-language-doc': 'Текст для коллег с сохранением фактов и ограничений.',
+}
+
 # Original line symbols. Only static path data and numeric coordinates enter SVG.
 _PATHS = {
+    'favorites': 'M12 2 15 8.5 22 9.5 17 14.5 18.2 22 12 18.5 5.8 22 7 14.5 2 9.5 9 8.5Z',
+    'recent': 'M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2 M12 6V12L16 14',
+    'tune': 'M2 7H6 M10 7H22 M2 17H14 M18 17H22 M6 4H10V10H6Z M14 14H18V20H14Z',
     'overview': 'M3 10 12 3 21 10V21H15V14H9V21H3Z',
     'skill-library': 'M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z',
     'audit': 'M3 5H6 M10 5H21 M3 12H6 M10 12H21 M3 19H6 M10 19H21',
@@ -52,20 +68,14 @@ def icon(key):
             'stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>')
 
 
-def _signal():
-    # A family of waveforms on the instrument grid, drawn once per process.
-    lines = []
-    for n in range(13):
-        points = []
-        for x in range(0, 441, 3):
-            y = 122 + (n-6)*4 + 86*exp(-((x-255)/121)**2)*sin(x/36 + n*.094)
-            points.append(f'{x},{y:.1f}')
-        lines.append(f'<polyline points="{" ".join(points)}" opacity="{(16-n)/17:.2f}"/>')
-    return ('<svg class="ak-signal" viewBox="0 0 440 250" fill="none" aria-hidden="true" '
-            'stroke="currentColor" stroke-width="1.35">' + ''.join(lines) + '</svg>')
+SIGNAL = _CSS.with_name('scope.svg').read_text(encoding='utf-8')
 
 
-SIGNAL = _signal()
+def workspace_marker(page, skill=''):
+    keys = ['favorites', 'copy', 'next', *TOPICS]
+    symbols = ''.join(f'<span data-symbol="{key}">{icon(key)}</span>' for key in keys)
+    return (f'<div data-ak-workspace="{page}" data-skill="{escape(skill)}">'
+            f'<template id="ak-symbols">{symbols}</template></div>')
 
 
 def _href(path=CATALOG, **params):
@@ -79,35 +89,28 @@ def _topic_icon(key):
 def overview(actor):
     owner = has_scope(actor, 'access:admin')
     first = ('<section class="ak-home"><div class="ak-hero">' + SIGNAL +
-             '<h1>С чем вам помочь?</h1><p>Найдите навык и скопируйте готовый запрос в свой ИИ-чат.</p>'
+             '<h1>Что нужно сделать?</h1><p>Выберите навык и скопируйте готовый запрос для Коворк/Код.</p>'
              '<form class="ak-search" action="'+CATALOG+'" method="get" role="search">'
              + icon('find') + '<input type="search" name="task" aria-label="Опишите задачу" '
-             'maxlength="200" placeholder="Например, сверить ТКП" autocomplete="off">'
-             '<button>Найти навык</button></form>'
+             'maxlength="200" placeholder="Сравнить договоры" autocomplete="off">'
+             '<button>Найти</button></form>'
              '<p class="ak-hint">Для поиска достаточно пары слов. Не вводите данные клиентов.</p></div>')
     if not (corporate_skills.enabled() and skill_library.enabled() and actor.tool_allowlist is None
             and has_scope(actor, 'skills:read')):
         first = ('<section class="ak-home"><h1>Платформа Акметрон</h1>'
                  '<p>Каталог сейчас недоступен. <a href="/join">Проверить мой доступ</a></p>')
     else:
-        first += '<section class="employee-task"><h2>Готовые примеры</h2><div class="ak-examples">'
-        examples = [('meeting-protocol', 'Решения, сроки и ответственные по вашим заметкам.'),
-                    ('akmetron-quotation-check', 'Сверка ТКП с требованиями закупки и список вопросов.'),
-                    ('akmetron-it-ticket', 'Текст заявки по вашему описанию проблемы.')]
-        for name, summary in examples:
-            example = employee_tasks.SCENARIOS[name]
-            first += (f'<a class="ak-example" href="{_href(task=example.question)}">'
-                      + _topic_icon(topic_for({'name':name})) + icon('next') +
-                      '<strong>'+escape(example.action)+'</strong><span>'+summary+'</span></a>')
-        first += ('</div></section><section><div class="ak-line"><h2>Навыки по категориям</h2>'
+        first += ('<section class="employee-task"><div class="ak-line"><h2>Быстрый старт</h2>'
+                  '<button id="ak-setup" type="button" hidden>'+icon('tune')+'Настроить</button></div>'
+                  '<div class="ak-examples"><a class="ak-clear" href="'+CATALOG+'">Выбрать навык в каталоге</a></div>'
+                  + workspace_marker('home') + '</section><section><div class="ak-line"><h2>Навыки по категориям</h2>'
                   '<a href="'+CATALOG+'">Весь каталог'+icon('next')+'</a></div><div class="ak-topics">')
         for slug, (title, hint) in TOPICS.items():
             if slug == 'other':
                 continue
-            first += (f'<a class="ak-topic" href="{_href(category=slug)}">'+_topic_icon(slug)+
+            first += (f'<a class="ak-topic" data-topic="{slug}" href="{_href(category=slug)}">'+_topic_icon(slug)+
                       '<span><strong>'+title+'</strong><small>'+hint+'</small></span></a>')
-        first += ('<a class="ak-topic ak-all" href="'+CATALOG+'">'+_topic_icon('skill-library')+
-                  '<span><strong>Все навыки</strong><small>Поиск по названию и автору</small></span></a></div></section>')
+        first += '</div></section>'
     first += ('<section><h2>Помощь и доступ</h2><div class="ak-quick">'
               '<a href="/platforma/how-it-works">'+icon('how-it-works')+'Как начать работу</a>'
               '<a href="/platforma/connection">'+icon('connection-check')+'Проверить подключение моего ИИ</a>'
@@ -122,16 +125,20 @@ def _match(rows, query):
     return corporate_skills.ranked_skills(rows, query, match_author=True)
 
 
-def catalogue(rows, query, source, category, layout, *, lifecycle, activity, owner):
+def catalogue(rows, query, source, category, layout, *, lifecycle, activity, owner, section='all'):
     # All records, including counts, come from the caller's filtered catalogue.
     available = [r for r in rows if r.get('publication_state', 'published') == 'published'
                  and (source == 'all' or r['origin'] == source or source == 'mine' and r.get('is_author'))]
-    available.sort(key=lambda r: skill_library.title_key(r['title']))
+    if section != 'recent':
+        available.sort(key=lambda r: skill_library.title_key(r['title']))
     ranked = _match(available, query)
     pairs = [(r, topic_for(r)) for r in ranked]
     counts = Counter(k for _, k in pairs)
     hits = [(r, k) for r, k in pairs if category == 'all' or k == category]
     params = dict(q=query, source=source, category=category, layout=layout)
+
+    if section != 'all':
+        params['section'] = section
 
     def link(**change):
         return _href(**(params | change))
@@ -146,8 +153,14 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
     opts = ''.join(f'<option value="{k}"'+(' selected' if k==source else '')+'>'+label+'</option>'
                    for k,label in [('all','Все источники'),('mine','Мои загрузки'),
                                    ('uploaded','Все загрузки'),('bundled','Встроенные')])
-    body = ('<section class="ak-library"><div class="ak-line"><h1>Каталог навыков</h1>'+actions+'</div>'
+    title = {'all': 'Каталог навыков', 'favorites': 'Избранное', 'recent': 'Недавние'}[section]
+    if section != 'all':
+        actions = f'<a href="{CATALOG}">Весь каталог{icon("next")}</a>'
+        manage = ('Нажмите звезду ещё раз, чтобы убрать навык из избранного.' if section == 'favorites' else
+                  'Последние 12 навыков, которые вы открывали или для которых копировали запрос в Платформе.')
+    body = (f'<section class="ak-library" data-section="{section}"><div class="ak-line"><h1>{title}</h1>'+actions+'</div>'
             '<div class="ak-manage">'+manage+'</div><form class="ak-filters" role="search" method="get" action="'+CATALOG+'">'
+            f'<input type="hidden" name="section" value="{section}">'
             '<label class="ak-field">'+icon('find')+'<input type="search" name="q" maxlength="200" value="'+escape(query)+
             '" placeholder="Задача, название, автор или ID" aria-label="Поиск навыков"></label>'
             '<select name="source" aria-label="Источник">'+opts+'</select>'
@@ -158,13 +171,16 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
         count = len(pairs) if k == 'all' else counts[k]
         if count or k in (category, 'all'):
             body += (f'<a href="{link(category=k)}"'+(current if k==category else '')+'>'+label+f'<span>{count}</span></a>')
-    body += '</nav><div class="ak-line"><h2>'+('Все навыки' if category=='all' else TOPICS[category][0])
+    label = {'all': 'Все навыки', 'favorites': 'Сохранённые навыки', 'recent': 'Сначала последние'}[section]
+    if query:
+        label = 'Результаты поиска'
+    body += '</nav><div class="ak-line"><h2>'+(label if category=='all' else TOPICS[category][0])
     body += ' <span class="ak-total">'+str(len(hits))+'</span></h2><div class="ak-switch">'
     for key,label,glyph in [('cards','Карточки','skill-library'),('list','Список','audit')]:
         body += (f'<a href="{link(layout=key)}"'+(current if layout==key else '')+'>'+icon(glyph)+label+'</a>')
     body += '</div></div>'
     if query or category != 'all' or source != 'all':
-        body += '<a class="ak-clear" href="'+_href(layout=layout)+'">Сбросить фильтры</a>'
+        body += '<a class="ak-clear" href="'+_href(layout=layout, section=section)+'">Сбросить фильтры</a>'
     body += f'<div class="ak-results ak-{layout}">'
     # Do not carry free-form search terms to the skill page, its logs or referer.
     filters = {k:v for k,v in params.items() if k != 'q' and v not in ('all','cards')}
@@ -175,14 +191,18 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
             tag = 'Проверен владельцем' if row.get('reviewed') else '<span class="ak-unchecked">Загрузка без проверки</span>'
         by = escape(str(row.get('author','')))
         meta = (by+' · ' if by and row['origin']=='uploaded' else '') + tag + ' · v' + escape(str(row['version']))
-        body += (f'<a class="ak-result" href="{href}"><span class="ak-tag">'+_topic_icon(slug)+
+        body += (f'<a class="ak-result" href="{href}" data-skill="{escape(row["name"])}"><span class="ak-tag">'+_topic_icon(slug)+
                  TOPICS[slug][0]+'</span><strong>'+escape(row['title'])+'</strong><span class="ak-blurb">'
                  + escape(row.get('description',''))+'</span><span class="ak-by">'+meta+'</span>')
         if layout == 'list':
             body += '<code>'+escape(row['name'])+'</code>'
         body += icon('next')+'</a>'
     body += '</div>'
-    if not hits:
+    if not hits and section != 'all' and not query and source == category == 'all':
+        note = ('Нажмите звезду рядом с навыком в каталоге, чтобы добавить его сюда.' if section == 'favorites'
+                else 'Здесь появятся последние 12 навыков, которые вы открыли или для которых скопировали запрос.')
+        body += (f'<div class="ak-empty"><p>{note}</p><a class="button" href="{CATALOG}">Открыть каталог</a></div>')
+    elif not hits:
         body += ('<div class="ak-empty"><h2>Совпадений пока нет</h2>'
                  '<p>Уберите фильтр или опишите результат другими словами. Например, «собрать протокол встречи».</p>'
                  '<a class="button" href="'+CATALOG+'">Посмотреть полный каталог</a></div>')
@@ -190,12 +210,14 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
         body += '<a class="ak-clear" href="'+CATALOG+'">Посмотреть полный каталог</a>'
     ending = ('Новые загрузки появятся в каталоге после проверки и публикации владельцем.' if lifecycle else
               'Новые загрузки видны участникам с доступом.')
+    body += workspace_marker('catalog')
+    if section != 'all':
+        return body+'</section>'
     return body+'<p class="ak-foot">'+ending+' Платформа не запускает файлы навыков.</p></section>'
 
 
-def handoff(row, nonce):
+def prompt_fields(row):
     scenario = employee_tasks.scenario_for(row)
-    slug = topic_for(row)
     prefix = 'Прочитай через MCP Платформы навык «'+row['title']+'» ('+row['name']+'). '
     if scenario:
         prompt = prefix + scenario.prompt + ' Ограничься подготовкой ответа в этом чате.'
@@ -205,6 +227,13 @@ def handoff(row, nonce):
                            'Предложи результат для проверки. Ничего не отправляй и не изменяй. Моя задача — …')
         materials = 'Опишите задачу и добавьте только разрешённые для этого чата материалы.'
         check = 'Сверьте имена, цифры и выводы с исходными материалами.'
+    return dict(prompt=prompt, materials=materials, check=check)
+
+
+def handoff(row, nonce):
+    slug = topic_for(row)
+    data = prompt_fields(row)
+    prompt, materials, check = data['prompt'], data['materials'], data['check']
     return ('<section class="ak-handoff"><div class="ak-brief"><div>'+_topic_icon(slug)+
             '<h2>Что подготовить</h2><p>'+escape(materials)+'</p></div><div>'+_topic_icon('reader-status')+
             '<h2>Как проверить ответ</h2><p>'+escape(check)+'</p></div></div>'

@@ -31,7 +31,7 @@ class HelpHttp(unittest.IsolatedAsyncioTestCase):
         self.actor = frame.access.fresh_actor(frame.SUBJECT)
         self.headers = {"Origin":frame.BASE, "X-Platforma-Help":"1",
                         "Content-Type":"application/json","Sec-Fetch-Site":"same-origin"}
-        self.body = {"page":"skills","question":"Как подготовить протокол встречи?"}
+        self.body = {"page":"skills","signals":["notes"]}
         self.model = self.enterContext(patch.object(q, "classify", return_value="meeting"))
 
     async def call(self, body=None, headers=None, raw=None, path=web.ASK, cookie="signed"):
@@ -65,7 +65,10 @@ class HelpHttp(unittest.IsolatedAsyncioTestCase):
                         self.assertIn("script-src 'self' 'nonce-"+nonce+"';",csp)
                     else:
                         self.assertNotIn('id="ak-help"',r.text)
-                        self.assertIn("script-src 'self';",csp)
+                        self.assertIn('data-ak-workspace="home"', r.text)
+                        nonce=re.search(r'<script nonce="([^"]+)"',r.text)[1]
+                        self.assertIn("script-src 'self' 'nonce-"+nonce+"';",csp)
+                        self.assertNotIn("'unsafe-inline'",csp.split('script-src')[1])
         self.model.assert_not_awaited()
 
     async def test_real_signed_frame_only_returns_predefined_key(self):
@@ -73,10 +76,19 @@ class HelpHttp(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.json(),{"topic":"meeting"})
         self.assertEqual(response.headers["cache-control"],"no-store")
-        self.model.assert_awaited_once_with(frame.SUBJECT, "skills", self.body["question"])
+        self.model.assert_awaited_once_with(frame.SUBJECT, "skills", self.body["signals"])
 
     async def test_personal_browser(self):
         self.assertEqual((await self.call(cookie="normal")).status_code,200)
+
+    async def test_reject_arbitrary_and_ambiguous_values(self):
+        for value in (None, {}, "", "notes", [False], [["notes"]], [], ["notes","notes"],
+                      ["notes","private text"], list(q.SIGNALS)[:6], ["notes "], ["notes\0"]):
+            self.assertEqual((await self.call(self.body|{"signals":value})).status_code,400)
+        for raw in (b'{"page":"skills","signals":["notes"],"signals":["review"]}',
+                    b'{"page":"skills","question":"any text"}'):
+            self.assertEqual((await self.call(raw=raw)).status_code,400)
+        self.model.assert_not_awaited()
 
     async def test_not_enabled_by_default_and_no_pilot_leakage(self):
         for who, status in [("",404),("142",403),("*",403),("42a",403)]:
@@ -177,6 +189,11 @@ class HelpHttp(unittest.IsolatedAsyncioTestCase):
         guide=platforma_guide.page_response(self.actor)
         csp=guide.headers["content-security-policy"]
         nonces=re.findall(r'<script nonce="([^"]+)"',guide.body.decode())
+        for key in q.TOPICS:
+            if key != "other":
+                self.assertIn(f'id="topic-{key}"',guide.body.decode())
+        with patch.dict(os.environ, {"GATEWAY_HELP_QWEN_USERS":""}):
+            self.assertNotIn('class="guide-topic"',platforma_guide.page_response(self.actor).body.decode())
         self.assertEqual(len(nonces),2)
         self.assertEqual(len(set(nonces)),1)
         self.assertIn("script-src 'nonce-"+nonces[0]+"'",csp)
@@ -214,13 +231,23 @@ class LocalSelection(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(q.httpx,"AsyncClient",side_effect=factory))
 
     async def predict(self):
-        return await q.classify("bitrix24:private-user","skills","Как оформить итоги встречи?")
+        return await q.classify("bitrix24:private-user","skills",["notes"])
 
     async def test_missing_port_or_alternate_destination_never_sends(self):
         for value in ("", "22", "99999", "8080/path", "8080@other.invalid", "https://other.invalid"):
             with patch.dict(os.environ, {"GATEWAY_HELP_QWEN_PORT":value}):
                 self.assertIsNone(await self.predict())
         self.assertEqual(self.calls, [])
+
+    async def test_only_canonical_vocabulary_leaves_gateway(self):
+        for bad in [("skills",["meeting notes"]), ("raw",["notes"]), ("skills",["raw","notes"])]:
+            with self.assertRaises(ValueError):
+                q.payload(*bad)
+        self.assertEqual(q.payload("skills",["review","file"]), q.payload("skills",["file","review"]))
+        for key in q.SIGNALS:
+            body=q.payload("overview",[key])
+            self.assertEqual(json.loads(body["messages"][1]["content"]),
+                             {"раздел":q.PAGES["overview"],"признаки":[q.SIGNALS[key]]})
 
     async def test_private_url_only_and_minimal_context(self):
         self.assertEqual(await self.predict(),"meeting")
@@ -234,7 +261,7 @@ class LocalSelection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["model"],"qwen4-35b-a3b")
         self.assertEqual(len(body["messages"]),2)
         self.assertEqual(json.loads(body["messages"][1]["content"]),
-                         {"раздел":"Каталог навыков","вопрос":"Как оформить итоги встречи?"})
+                         {"раздел":"Каталог навыков","признаки":["итоги совещания"]})
         self.assertNotIn("tools",body)
 
     async def test_reject_foreign_actions_and_html(self):

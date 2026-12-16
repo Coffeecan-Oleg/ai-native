@@ -71,7 +71,11 @@ class TaskTests(unittest.TestCase):
     def test_entry_points(self):
         html = bitrix_embed.launch_page(self.actor).body.decode()
         self.assertIn('bitrix-frame-status', html)
-        self.assertIn('С чем вам помочь?', html)
+        self.assertIn('Что нужно сделать?', html)
+        self.assertIn('data-ak-workspace="home"', html)
+        self.assertIn('Быстрый старт', html)
+        self.assertIn('/platforma/skills?section=favorites', html)
+        self.catalog.assert_not_called()
         self.assertIn('Проверить подключение моего ИИ', html)
         self.assertNotIn('/admin/users', html)
         self.assertNotIn('employee-task', employee_tasks.overview(GatewayActor(subject='test')))

@@ -111,7 +111,7 @@ def _render(actor, mark, result):
     download = REPORT_PATH+'?'+urlencode({'check':mark})
     body = heading+instructions+'<section class="panel"><h2>2. Обновите результат</h2>'
     if result is None:
-        body += ('<p role="status"><strong>Запрос с этой меткой пока не получен от вашей учётной записи.</strong></p>'
+        body += ('<p role="status" data-connection-state="waiting"><strong>Запрос с этой меткой пока не получен от вашей учётной записи.</strong></p>'
             '<p>Открытие этой страницы не проверяет MCP. Сначала дождитесь ответа ассистента, затем обновите результат.</p>')
     else:
         client = result['client']
@@ -119,7 +119,7 @@ def _render(actor, mark, result):
         if client['version']:
             label += ' '+client['version']
         tools = ''.join('<li><code>'+escape(t)+'</code></li>' for t in result['allowed_tools'])
-        body += ('<p role="status"><strong>Запрос дошёл через MCP. Личность совпадает с вашим входом в панель.</strong></p>'
+        body += ('<p role="status" data-connection-state="received"><strong>Запрос дошёл через MCP. Личность совпадает с вашим входом в панель.</strong></p>'
             '<dl><dt>Время проверки</dt><dd>'+escape(_time(result['checked_at']))+'</dd>'
             '<dt>Приложение</dt><dd>'+escape(label)+'</dd><dt>Идентификатор серверного запроса</dt><dd><code>'
             +escape(result['gateway_request_id'])+'</code></dd><dt>Права при этом вызове</dt><dd><code>'
