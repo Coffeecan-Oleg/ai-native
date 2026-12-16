@@ -1,0 +1,71 @@
+/* In-app guidance, isolated from the Bitrix shell and the catalogue drawer. */
+#ak-help {font:400 14px/1.5 var(--font-sans,system-ui);color:#112e54}
+#ak-help *,#ak-help *::before,#ak-help *::after {box-sizing:border-box}
+#ak-help [hidden] {display:none!important}
+#ak-help button {display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;min-height:40px;height:auto;white-space:normal;border:0;border-radius:11px;padding:8px 12px;color:#0f4eab;font:600 14px/1.4 var(--font-sans,system-ui);background:#eaf2fe;text-align:left;letter-spacing:0;box-shadow:none}
+#ak-help :focus-visible {outline:3px solid #1974d5;outline-offset:2px}
+#ak-help button:hover {background:#d6e8ff}
+#ak-help [data-launch] {position:fixed;bottom:20px;right:22px;z-index:85;min-height:50px;border-radius:30px;background:#124997;color:white;box-shadow:0 6px 20px #0f326536;padding:10px 19px 10px 15px}
+#ak-help [data-launch] svg,#ak-help .ah-sign {color:#81f1e4}
+#ak-help [data-launch]:hover,#ak-help [data-ask]:hover,#ak-help .ah-copy:hover {background:#093572}
+#ah-panel {position:fixed;inset:auto 20px 20px auto;width:min(438px,calc(100vw - 40px));height:min(685px,calc(100dvh - 40px));max-width:none;max-height:none;overflow:hidden;padding:0;border:1px solid #d6e4f5;border-radius:21px;box-shadow:0 16px 70px #112c5436;margin:0;color:#112e54;background:white;font:inherit}
+#ah-panel[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#ah-panel::backdrop {background:#102e552e}
+body:has(#ah-panel[open]) {overflow:hidden}
+#ak-help .ah-top {display:flex;align-items:center;gap:12px;padding:18px 19px;background:#123d82;color:white}
+#ak-help .ah-sign {flex:none;display:grid;place-items:center;background:#21569d;border:1px solid #ffffff3b;border-radius:13px;width:43px;height:43px}
+#ak-help .ah-top strong {font:700 16px/1.35 var(--ak-heading,system-ui);letter-spacing:-.02em;color:white}
+#ak-help small {display:block;font:500 12px/1.5 var(--font-sans,system-ui);color:#516885}
+#ak-help .ah-top small {margin-top:2px;color:#dcecff}
+#ak-help [data-close] {margin-left:auto;background:#ffffff20;flex:none;color:white;width:38px;min-height:38px;font:400 24px/1 system-ui}
+#ak-help [data-close]:hover {background:#ffffff42}
+#ak-help [data-close]:focus-visible {outline-color:#80f4ec}
+#ak-help .ah-scroll {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px}
+#ak-help h3 {margin:0 0 14px;color:#102c50;font:700 21px/1.3 var(--ak-heading,system-ui);letter-spacing:-.025em}
+#ak-help .ah-presets {display:grid;gap:8px}
+#ak-help .ah-presets button {justify-content:space-between;width:100%;background:#f4f8fe;color:#173c6d;border:1px solid #dce7f6;font-weight:500;min-height:48px;padding:9px 14px}
+#ak-help .ah-presets button:hover {border-color:#9cbce3;background:#e8f1ff}
+#ak-help .ah-presets button span+span {font:400 24px/1 system-ui;color:#4077be}
+#ak-help .ah-personal {display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px}
+#ak-help [data-back] {min-height:30px;margin:0 0 14px;background:none;padding:0}
+#ak-help [data-result] {overflow-wrap:anywhere}
+#ak-help p {font:400 15px/1.55 var(--font-sans,system-ui);margin:0 0 14px;color:#354e6f}
+#ak-help a {display:inline-flex;align-items:center;min-height:38px;text-decoration:none;font-weight:600;color:#104eaa}
+#ak-help a:hover {text-decoration:underline}
+#ak-help .ah-link {padding:9px 14px;border-radius:10px;background:#e9f2ff}
+#ak-help .ah-source {display:block;margin-top:16px;font-size:13px;font-weight:500;min-height:0}
+#ak-help .ah-card details {margin:8px 0 12px;padding:0;background:transparent;border:none}
+#ak-help .ah-card summary {cursor:pointer;font-size:13px;color:#114ea0;font-weight:600;line-height:1.55}
+#ak-help .ah-card {border:1px solid #cadaee;border-radius:14px;padding:15px;margin-top:12px}
+#ak-help .ah-card strong {display:block;font:700 16px/1.4 var(--ak-heading,system-ui);margin:4px 0;color:#112e54}
+#ak-help .ah-card small {color:#1258ad}
+#ak-help .ah-card p {margin:5px 0 10px;font-size:13px}
+#ak-help .ah-actions {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;font-size:13px}
+#ak-help .ah-copy,#ak-help [data-ask] {background:#1555b7;color:white;flex:none;justify-content:center}
+#ak-help .ah-copy {font-size:13px}
+#ak-help .ah-copy:disabled {opacity:.6}
+#ak-help [role=status]:not(:empty) {font-size:13px;line-height:1.55;color:#165691;margin:10px 0}
+#ak-help .ah-foot {padding:16px 22px 18px;border-top:1px solid #dbe5f0;background:#f7faff}
+#ak-help .ah-foot label {display:block;font-size:13px;font-weight:600;margin:0 0 7px}
+#ak-help .ah-field {display:flex;align-items:center;gap:6px;border-radius:13px;padding:8px;background:white;border:1px solid #b1c6e1;margin-bottom:8px}
+#ak-help .ah-field:focus-within {box-shadow:0 0 0 2px #2873cb}
+#ak-help textarea {width:100%;height:auto;min-height:45px;padding:2px 6px;margin:0;border:0;font:400 14px/1.45 var(--font-sans,system-ui);color:#102d54;outline:none;resize:none;background:white;box-shadow:none}
+#ak-help textarea::placeholder {color:#60748f}
+#ak-help [data-ask] {width:42px;padding:4px}
+#ak-help .ah-invisible {position:fixed;opacity:0;left:0;top:0;width:1px;height:1px;pointer-events:none}
+#ak-help .ah-manual {font-size:15px;min-height:140px;padding:10px;margin-top:8px;border:1px solid #b1c6e1;border-radius:8px;resize:vertical}
+@media (max-width:560px) {
+  #ah-panel {inset:0;width:100%;height:100dvh;border:0;border-radius:0}
+  #ak-help .ah-scroll {padding:18px}
+  #ak-help .ah-foot {padding:13px 18px max(16px,env(safe-area-inset-bottom))}
+  #ak-help .ah-top {padding:15px;gap:9px}
+  #ak-help .ah-top strong {font-size:15px}
+  #ak-help .ah-top small {font-size:11px}
+  #ak-help textarea {font-size:16px}
+  #ak-help [data-launch] {bottom:12px;right:12px}
+}
+@media (max-height:520px) {
+  #ah-panel {inset:auto 0 0 auto;height:100dvh;border-radius:0}
+  #ak-help .ah-top,#ak-help .ah-foot {padding:8px 13px}
+  #ak-help .ah-foot label {display:none}
+}

@@ -20,12 +20,12 @@ SECTIONS = {
     "/platforma/skills/manage": "drafts", "/platforma/skills/upload": "upload",
 }
 PICKS = {
-    "overview": ("start", "meeting", "connect"),
-    "skills": ("find", "meeting", "upload"),
-    "card": ("use", "connect", "version"),
+    "overview": ("start", "find", "quick", "check"),
+    "skills": ("find", "use", "copy", "upload"),
+    "card": ("use", "copy", "favorites", "version"),
     "drafts": ("publish", "version", "upload"),
     "upload": ("upload", "publish", "version"),
-    "connection": ("check", "connect", "report"),
+    "connection": ("check", "expired", "report", "access"),
     "guide": ("basics", "use", "access"),
 }
 STATIC = Path(__file__).resolve().parents[1] / "help_assets" / "in-app-help.js"
@@ -51,64 +51,67 @@ def eligible(actor):
     return audience == "all" or user in {v.strip() for v in audience.split(",")}
 
 
-def _markup(page, nonce):
+def _markup(page, nonce, workspace=False):
     def shortcut(key):
-        return f'<button type="button" data-choice="{key}">{escape(help_qwen.TOPICS[key][0])}</button>'
+        return (f'<button type="button" data-choice="{key}"><span>{escape(help_qwen.TOPICS[key][0])}</span>'
+                '<span aria-hidden="true">›</span></button>')
 
-    # Only curated general directions, never page HTML, employee details or results.
     tips = "".join(
-        f'<article data-tip="{key}" hidden><strong>{escape(title)}</strong>'
-        f'<p>{escape(body)}</p><a href="{escape(path, quote=True)}">{escape(label)} →</a></article>'
+        f'<template data-tip="{key}"><h3>{escape(title)}</h3><p>{escape(body)}</p>'
+        f'<a class="ah-link" href="{escape(path, quote=True)}">{escape(label)}</a></template>'
         for key, (title, body, path, label) in help_qwen.TOPICS.items()
     )
     presets = "".join(shortcut(key) for key in PICKS[page])
+    use_model = help_qwen.endpoint() is not None
+    privacy = ("Текст остаётся в этом окне. Для подбора инструкции Qwen получит только тип задачи и раздел."
+               if use_model else "Текст вопроса обрабатывается в этом окне. Личные данные не нужны.")
+    signal = ('<svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true" fill="none">'
+              '<path d="M2 15h5l4-10 5 18 4-11 2 3h4" stroke="currentColor" stroke-width="2.4" '
+              'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    css = STATIC.with_suffix('.css').read_text(encoding="utf-8")
+    script = STATIC.read_text(encoding="utf-8")
+    if not workspace and page != 'card':
+        from gateway_mcp.routes.employee_tasks import COPY_SCRIPT
+        script = COPY_SCRIPT + script
     return f"""
-<style>
-#ak-help {{position:fixed;bottom:16px;right:16px;z-index:90;max-width:calc(100vw - 32px);font:15px/1.48 Inter,system-ui,sans-serif;color:#16233f}}
-#ak-help summary {{cursor:pointer;list-style:none;padding:11px 18px;font-weight:600;background:#175f9f;color:white;
- border-radius:24px;width:fit-content;margin-left:auto;box-shadow:0 4px 12px #163a6126}}
-#ak-help summary::-webkit-details-marker {{display:none}}
-#ak-help[open] summary {{display:none}}
-#ak-help .ah-box {{background:white;border:1px solid #cddced;border-radius:16px;width:385px;max-width:100%;
- max-height:min(80vh,660px);overflow:auto;overscroll-behavior:contain;padding:18px;box-sizing:border-box;box-shadow:0 12px 40px #173a6433}}
-#ak-help .ah-row {{display:flex;align-items:center;justify-content:space-between;gap:8px}}
-#ak-help button {{cursor:pointer;white-space:normal;height:auto;min-height:36px;font:inherit;font-weight:600;
- color:#154e82;background:#edf5ff;border:0;border-radius:8px;text-align:left;padding:8px 11px;box-shadow:none}}
-#ak-help button:hover {{background:#dcecff}}
-#ak-help button[data-choice] {{display:block;width:100%;margin:7px 0;font-size:14px}}
-#ak-help textarea {{display:block;box-sizing:border-box;resize:vertical;min-height:65px;width:100%;font:inherit;
- padding:8px 10px;background:white;color:#16233f;border:1px solid #91aec9;border-radius:8px;margin:6px 0}}
-#ak-help label {{display:block;font:inherit;font-weight:600;color:#16233f;margin-top:12px}}
-#ak-help small {{display:block;font-size:13px;color:#425675;margin:5px 0 11px}}
-#ak-help button[data-ask] {{text-align:center;background:#175f9f;color:white;width:100%}}
-#ak-help button:disabled {{opacity:.65}}
-#ak-help article {{padding:14px;background:#edf6ff;border-radius:12px;font-size:14px}}
-#ak-help article[hidden] {{display:none}}
-#ak-help article p {{margin:7px 0;color:#16233f;overflow-wrap:anywhere}}
-#ak-help a {{color:#075194;text-decoration:underline}}
-#ak-help [role=status] {{color:#355575;font-size:13px;margin:9px 0}}
-#ak-help :focus-visible {{outline:3px solid #bf6d0b;outline-offset:2px}}
-</style>
-<details id="ak-help" data-area="{page}">
-<summary>Помощь</summary>
-<div class="ah-box">
-<div class="ah-row"><strong>Помощник по Платформе</strong>
-<button type="button" data-close aria-label="Закрыть помощь">Закрыть</button></div>
-<small>Раздел «{escape(help_qwen.PAGES[page])}»</small>
-{presets}
-<label for="ak-help-question">Ваш вопрос о Платформе</label>
-<textarea id="ak-help-question" rows="2" maxlength="300" autocomplete="off" spellcheck="false"
- placeholder="Например, как оформить итоги встречи?"></textarea>
-<small>Для подбора подсказки ваш вопрос и название раздела получит корпоративная Qwen.
-Не вставляйте пароли, данные клиентов и документы.</small>
-<button type="button" data-ask>Получить подсказку</button>
-<div role="status"></div><div aria-live="polite">{tips}</div>
-</div></details><script nonce="{nonce}">{STATIC.read_text(encoding="utf-8")}</script>"""
+<style>{css}</style>
+<aside id="ak-help" data-area="{page}" data-model="{int(use_model)}" aria-label="Помощь по Платформе">
+<button type="button" data-launch aria-haspopup="dialog" aria-controls="ah-panel" hidden>{signal}Помощник</button>
+<dialog id="ah-panel" aria-labelledby="ah-title">
+<div class="ah-top"><span class="ah-sign">{signal}</span>
+<div><strong id="ah-title">Помощник по Платформе</strong>
+<small>{escape(help_qwen.PAGES[page])}</small></div>
+<button type="button" data-close aria-label="Закрыть помощника">×</button></div>
+<div class="ah-scroll">
+<div data-index>
+<h3>Чем вам помочь?</h3>
+<div class="ah-presets">{presets}</div>
+<div class="ah-personal">
+<button type="button" data-list="favorites">Избранное</button>
+<button type="button" data-list="recent">Недавние</button>
+</div></div>
+<div data-view hidden>
+<button type="button" data-back>‹ Все вопросы</button>
+<section data-result aria-live="polite"></section></div>
+<div role="status" aria-atomic="true"></div>
+</div>
+<div class="ah-foot"><label for="ak-help-question">Ваш вопрос</label>
+<div class="ah-field"><textarea id="ak-help-question" rows="2" maxlength="300" autocomplete="off"
+ spellcheck="false" aria-describedby="ah-policy" placeholder="Например, как найти зависшие сделки?"></textarea>
+<button type="button" data-ask aria-label="Получить подсказку" title="Получить подсказку">
+<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2"
+ stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
+<small id="ah-policy">{privacy}</small></div>
+</dialog>{tips}</aside><script nonce="{nonce}">{script}</script>"""
 
 
 def attach(response, actor, page, nonce=None):
-    if (response.status_code != 200 or page not in PICKS or not enabled() or not eligible(actor)
-            or response.media_type != "text/html"):
+    if response.status_code != 200 or response.media_type != "text/html":
+        return response
+    workspace = (page in {"overview", "skills", "card"} and corporate_access.enabled()
+                 and b'data-ak-workspace="' in response.body)
+    help_on = page in PICKS and enabled() and eligible(actor)
+    if not workspace and not help_on:
         return response
     before, marker, after = response.body.rpartition(b"</body>")
     if not marker:
@@ -116,8 +119,14 @@ def attach(response, actor, page, nonce=None):
     policy = response.headers.get("content-security-policy", "")
     nonce = nonce or secrets.token_urlsafe(24)
     try:
-        panel = _markup(page, nonce).encode()
+        panel = _markup(page, nonce, workspace).encode() if help_on else b""
     except OSError:
+        panel = b""
+    if workspace:
+        from gateway_mcp.routes.employee_tasks import COPY_SCRIPT, WORKSPACE_SCRIPT
+        script = ("" if page == "card" else COPY_SCRIPT) + WORKSPACE_SCRIPT
+        panel += (f'<script nonce="{nonce}">' + script + '</script>').encode()
+    if not panel:
         return response
     if policy:
         # Keep frame, form, style and base restrictions. Never allow inline JS globally.
@@ -180,14 +189,14 @@ async def ask(request):
         raw.extend(chunk)
     try:
         data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
-        if (not isinstance(data, dict) or set(data) != {"page", "question"}
+        if (not isinstance(data, dict) or set(data) != {"page", "signals"}
                 or not isinstance(data["page"], str) or data["page"] not in PICKS
-                or not help_qwen.valid(data["question"])):
+                or not help_qwen.valid(data["signals"])):
             return _reply(400)
     except (ValueError, RecursionError):
         return _reply(400)
 
-    topic = await help_qwen.classify(actor.subject, data["page"], data["question"])
+    topic = await help_qwen.classify(actor.subject, data["page"], data["signals"])
     if topic is None:
         return _reply(503)
     current = _authorized(request)

@@ -27,7 +27,7 @@ GUIDE_TOOLS = frozenset({'gateway_access_profile', 'gateway_knowledge_search', '
 GUIDE_SOURCE = 'gateway:knowledge-guide'
 WEB_PATHS = frozenset({'/admin','/admin/audit','/admin/telemetry/skills',
     '/auth/bitrix24/frame-session',
-    '/platforma/skills','/platforma/skills/upload',
+    '/platforma/skills','/platforma/skills/upload','/platforma/skills/personal',
     '/platforma/skills/view','/platforma/skills/rename','/platforma/how-it-works',
     '/platforma/skills/manage','/platforma/skills/manage/action','/platforma/skills/manage/edit',
     '/platforma/skills/activity',

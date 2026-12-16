@@ -1,6 +1,7 @@
 """Personal browser upload/rename; MCP remains read-only for shared materials."""
 from asyncio import to_thread
 from html import escape
+import json
 import secrets
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import uuid4
@@ -8,12 +9,14 @@ from uuid import uuid4
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from gateway_mcp.config import public_url
 from gateway_mcp.routes.admin_ui import admin_shell
 from gateway_mcp.routes import employee_tasks as workspace
-from gateway_mcp.services.employee_tasks import TOPICS
+from gateway_mcp.services import corporate_access, skill_workspace
+from gateway_mcp.services.auth import auth_enabled
+from gateway_mcp.services.employee_tasks import TOPICS, scenario_for, topic_for
 from gateway_mcp.services.policy import has_scope
 from gateway_mcp.routes.platforma_onboarding import COOKIE, _csrf, _cookie, _hidden
 from gateway_mcp.services import corporate_skills, platforma_onboarding as onboarding, skill_library, skill_lifecycle
@@ -44,10 +47,9 @@ def url(endpoint=PATH, **params):
     return endpoint + ('?' + urlencode(params) if params else '')
 
 
-def _response(actor, body, status=200, *, nonce=None):
-    from gateway_mcp.services import corporate_access
+def _response(actor, body, status=200, *, nonce=None, active='skill-library'):
     styles = CSS if corporate_access.enabled() else CSS + workspace.STYLES
-    result = HTMLResponse(admin_shell(title='Каталог навыков', active='skill-library', actor=actor,
+    result = HTMLResponse(admin_shell(title='Каталог навыков', active=active, actor=actor,
         body=body, extra_head=styles, training_reader=not onboarding.is_owner(actor), shell_width='1320px'), status_code=status)
     result.headers.update({'Cache-Control':'no-store','Referrer-Policy':'same-origin','X-Frame-Options':'DENY',
         'X-Content-Type-Options':'nosniff', 'Content-Security-Policy':"default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
@@ -123,23 +125,30 @@ def _bundled():
 async def _catalog(request, actor):
     from gateway_mcp.services import skill_activity
     params = request.query_params
-    if (set(params) - {'task', 'q', 'source', 'category', 'layout'}
+    if (set(params) - {'task', 'q', 'source', 'category', 'layout', 'section'}
             or len(params.multi_items()) != len(params) or 'task' in params and 'q' in params):
         raise ValueError('Некорректный фильтр.')
     query = params.get('task', params.get('q', '')).strip()
     source = params.get('source', 'all')
     category = params.get('category', 'all')
     layout = params.get('layout', 'cards')
-    if (len(query) > 200 or source not in {'all', 'mine', 'uploaded', 'bundled'}
+    section = params.get('section', 'all')
+    if (section not in {'all', 'favorites', 'recent'} or len(query) > 200 or source not in {'all', 'mine', 'uploaded', 'bundled'}
             or category not in {'all', *TOPICS} or layout not in {'cards', 'list'}):
         raise ValueError('Некорректный фильтр.')
     if actor.tool_allowlist is not None or not has_scope(actor, 'skills:read'):
         raise PermissionError('Browser catalogue access required')
     rows = (await to_thread(corporate_skills.list_skills, actor))['skills']
+    if section != 'all':
+        if not auth_enabled() or 'authorization' in request.headers:
+            raise PermissionError
+        state = await to_thread(skill_workspace.read, actor, rows)
+        visible = skill_workspace.published(rows)
+        rows = [visible[k] for k in state[section]]
     body = await to_thread(workspace.catalogue, rows, query, source, category, layout,
                            lifecycle=skill_lifecycle.enabled(), activity=skill_activity.enabled(),
-                           owner=onboarding.is_owner(actor))
-    return _response(actor, body)
+                           owner=onboarding.is_owner(actor), section=section)
+    return _response(actor, body, active='skill-library' if section == 'all' else section)
 
 
 async def _upload_page(request, actor):
@@ -179,14 +188,15 @@ async def _upload(request, actor):
 
 async def _detail(request, actor):
     params = request.query_params
-    if (set(params) - {'id','path','category','source','layout'} or len(params.multi_items()) != len(params)
+    if (set(params) - {'id','path','category','source','layout','section'} or len(params.multi_items()) != len(params)
+            or params.get('section','all') not in {'all','favorites','recent'}
             or params.get('category','all') not in {'all', *TOPICS}
             or params.get('source','all') not in {'all','mine','uploaded','bundled'}
             or params.get('layout','cards') not in {'list','cards'}):
         raise ValueError('Некорректный адрес карточки.')
     if actor.tool_allowlist is not None or not has_scope(actor, 'skills:read'):
         raise PermissionError('Browser catalogue access required')
-    back = {k:params[k] for k in ('category','source','layout') if k in params}
+    back = {k:params[k] for k in ('category','source','layout','section') if k in params}
     identifier=request.query_params.get('id','')
     path=request.query_params.get('path','SKILL.md')
     if len(identifier)>200 or len(path)>240:
@@ -209,6 +219,7 @@ async def _detail(request, actor):
         details = ('<details class="ak-disclosure"><summary>Возможности и доступ</summary>'
                    + capability_panel(report)+'<p><a href="'+e(url(PATH+'/activity',skill=identifier))
                    +'">Мои чтения и запуски этого навыка</a></p></details>')
+    body += workspace.workspace_marker('detail', identifier)
     body+='<p class="ak-description">'+e(row['description'])+'</p>'
     if row['origin']=='uploaded':
         warning=('Эта версия опубликована после проверки владельцем. Это редакционное согласование, а не гарантия качества ответа или безопасности всех инструкций.' if row.get('reviewed') else 'Материал загружен участником и не прошёл новую проверку владельцем.')
@@ -256,7 +267,73 @@ async def _rename(request, actor):
     return RedirectResponse(url(PATH+'/view',id=result['name']),status_code=303)
 
 
+def _personal_items(rows):
+    # No uploaded prompts, file contents, authors or search terms in the workspace payload.
+    result = []
+    for key, row in skill_workspace.published(rows).items():
+        slug = topic_for(row)
+        item = dict(id=key, title=row['title'], slug=slug, topic=TOPICS[slug][0])
+        if row['origin'] == 'bundled':
+            item.update(workspace.prompt_fields(row))
+            scenario = scenario_for(row)
+            if scenario:
+                item['action'] = scenario.action
+                item['outcome'] = workspace.OUTCOMES.get(key, scenario.materials)
+        result.append(item)
+    return result
+
+
+async def _personal(request):
+    from gateway_mcp.routes.in_app_help import _unique
+    headers = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+               'Cross-Origin-Resource-Policy': 'same-origin'}
+
+    def reply(data, status=200):
+        return JSONResponse(data, status_code=status, headers=headers)
+
+    try:
+        if (not corporate_access.enabled() or not auth_enabled() or request.query_params
+                or 'authorization' in request.headers or request.headers.getlist('x-platforma-workspace') != ['1']
+                or request.headers.get('sec-fetch-site', 'same-origin') != 'same-origin'):
+            raise PermissionError
+        actor = await _actor(request)
+        if not actor:
+            raise PermissionError
+        if request.method == 'POST':
+            base = urlsplit(public_url())
+            if request.headers.getlist('origin') != [base.scheme + '://' + base.netloc]:
+                raise PermissionError
+            if request.headers.getlist('content-type') != ['application/json']:
+                raise ValueError
+            raw = bytearray()
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 2048:
+                    raise ValueError
+                raw.extend(chunk)
+            form = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique)
+            if not isinstance(form, dict) or set(form) != {'action', 'ids', 'csrf'}:
+                raise ValueError
+            _check_csrf(request, actor, form)
+        rows = (await to_thread(corporate_skills.list_skills, actor))['skills']
+        if request.method == 'POST':
+            await to_thread(skill_workspace.save, actor, rows, form['action'], form['ids'])
+            return reply({'saved': True})
+        state = await to_thread(skill_workspace.read, actor, rows)
+        token = _csrf(request, actor)
+        return _cookie(reply(dict(state, items=_personal_items(rows), csrf=token)), token)
+    except (HTTPException, PermissionError):
+        return reply({'error': 'access'}, 403)
+    except (TypeError, ValueError, RecursionError):
+        return reply({'error': 'invalid'}, 400)
+    except Exception:
+        return reply({'error': 'unavailable'}, 503)
+
+
 def register_platforma_skill_routes(mcp):
+    @mcp.custom_route(PATH+'/personal',methods=['GET','POST'],include_in_schema=False)
+    async def skill_personal(request):
+        return await _personal(request)
+
     @mcp.custom_route(PATH,methods=['GET'],include_in_schema=False)
     async def skill_catalog(request):
         return await _handle(request,_catalog)

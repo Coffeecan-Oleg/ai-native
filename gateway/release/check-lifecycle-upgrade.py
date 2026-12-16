@@ -1,4 +1,4 @@
-"""25 -> 26 -> 27 -> 28 -> 29 -> 30 on an explicitly isolated, synthetic test DB."""
+"""25 -> 26 -> 27 -> 28 -> 29 -> 30 -> 31 on an explicitly isolated, synthetic test DB."""
 import hashlib,json,os,shutil,tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,7 +12,7 @@ def main():
     if os.getenv('GATEWAY_TEST_ISOLATED')!='true' or urlsplit(migrations.database_url()).path!='/platforma_upgrade_test':
         raise RuntimeError('Refuse a non-isolated upgrade database')
     files=migrations.migration_files()
-    if len(files)!=30 or files[-1].stem!='0030_oauth_registered_clients':
+    if len(files)!=31 or files[-1].stem!='0031_skill_workspace':
         raise RuntimeError('Unexpected schema boundary')
     with tempfile.TemporaryDirectory() as temp:
         for path in files[:25]:shutil.copyfile(path,Path(temp)/path.name)
@@ -97,13 +97,28 @@ def main():
     schema28_tables=len(tables)
     tables=sorted(final_tables)
     before30=snapshot()
-    last=migrations.migrate_up()
+    with tempfile.TemporaryDirectory() as temp:
+        for path in files[:30]:shutil.copyfile(path,Path(temp)/path.name)
+        with patch.dict(os.environ,{'GATEWAY_MIGRATIONS_DIR':temp}):
+            last=migrations.migrate_up()
+            assert migrations.migrate_up()['applied']==[]
     assert last['applied']==['0030_oauth_registered_clients'] and not last['status']['pending']
-    assert before30==snapshot() and migrations.migrate_up()['applied']==[]
+    assert before30==snapshot()
     with migrations.connect() as conn:
         assert conn.execute('select count(*) n from gateway_oauth_registered_clients').fetchone()['n']==0
-    print(json.dumps({'successful':True,'from_migrations':25,'to_migrations':30,'dev_upgrade_from':29,
-        'dev_upgrade_to':30,'schema29_tables_unchanged':len(tables),'schema27_tables_unchanged':schema27_tables,'schema28_tables_unchanged':schema28_tables,
+        conn.execute("insert into assistant_skill_favorites(actor_subject,skill_pack,skill_id) "
+                     "values ('demo-31','akmetron-corporate','meeting-protocol')")
+    schema29_tables=len(tables)
+    tables.append('gateway_oauth_registered_clients')
+    before31=snapshot()
+    last=migrations.migrate_up()
+    assert last['applied']==['0031_skill_workspace'] and not last['status']['pending']
+    assert before31==snapshot() and migrations.migrate_up()['applied']==[]
+    with migrations.connect() as conn:
+        assert conn.execute('select count(*) n from platforma_skill_workspace').fetchone()['n']==0
+        assert conn.execute("select count(*) n from assistant_skill_favorites where actor_subject='demo-31'").fetchone()['n']==1
+    print(json.dumps({'successful':True,'from_migrations':25,'to_migrations':31,'dev_upgrade_from':30,
+        'dev_upgrade_to':31,'schema30_tables_unchanged':len(tables),'schema29_tables_unchanged':schema29_tables,'schema27_tables_unchanged':schema27_tables,'schema28_tables_unchanged':schema28_tables,
         'activity_notifications_disabled':True,'activity_outbox_empty':True,'new_tables':1,
         'rate_state_retained':True,'private_draft_retained':True,
         'old_tables_unchanged':len(tables),'synthetic_publications_retained':3,
