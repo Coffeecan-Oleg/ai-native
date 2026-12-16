@@ -32,8 +32,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Connection download browser logic (synthetic, no network)
-        run: node --test gateway/tests-js/connection-download.test.cjs
+      - name: Browser logic for report downloads and skill prompt copying (synthetic, no network)
+        run: node --test gateway/tests-js/*.test.cjs
       - name: Test CI guard and cleanup logic without Docker operations
         run: |
           python3 -m unittest discover -s gateway/release -p test_ci_check.py

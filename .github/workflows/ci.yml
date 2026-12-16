@@ -64,8 +64,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Connection download browser logic (synthetic, no network)
-        run: node --test tests-js/connection-download.test.cjs
+      - name: Browser logic for report downloads and skill prompt copying (synthetic, no network)
+        run: node --test tests-js/*.test.cjs
       - name: Compile all modules
         run: >-
           python -m compileall -q gateway_mcp gateway.py gateway_access.py gateway_auth.py

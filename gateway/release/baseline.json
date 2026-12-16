@@ -1108,14 +1108,19 @@
       "size": 13795
     },
     "routes/employee_tasks.py": {
-      "sha256": "8feeeace3cd1f7fb1c8538f8af3a7dae34002a7f6a36bad5a2bc7281b6afdd71",
-      "lf_sha256": "8feeeace3cd1f7fb1c8538f8af3a7dae34002a7f6a36bad5a2bc7281b6afdd71",
-      "size": 15332
+      "sha256": "35cd5698317d0f65e7d0b8a5347e1a13d86d337cf131317780d4d8faa8ced388",
+      "lf_sha256": "35cd5698317d0f65e7d0b8a5347e1a13d86d337cf131317780d4d8faa8ced388",
+      "size": 14743
     },
     "services/employee_tasks.py": {
       "sha256": "e55e2f607d77823ba3f50203898290067976a2d1031dd6f233afe9418d01286c",
       "lf_sha256": "e55e2f607d77823ba3f50203898290067976a2d1031dd6f233afe9418d01286c",
       "size": 13116
+    },
+    "help_assets/skill-prompt.js": {
+      "sha256": "b1cf4410d84422b18224b5f2b184272e61719167115723228f304413b05fde64",
+      "lf_sha256": "b1cf4410d84422b18224b5f2b184272e61719167115723228f304413b05fde64",
+      "size": 2270
     }
   },
   "private_mounts_excluded": [
