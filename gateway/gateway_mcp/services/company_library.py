@@ -1,0 +1,116 @@
+"""Projection for a shared connector, without an employee, CRM or general knowledge access."""
+import hashlib
+import re
+
+from gateway_mcp.services import corporate_skills, skill_library
+from gateway_mcp.services.text_search import SearchQuery
+
+SKILL = re.compile(r"[a-z0-9][a-z0-9_-]{0,127}")
+MAIN = "SKILL.md"
+
+# Use only the approved publication, never the candidate. A draft can coexist with
+# an older, still published version. Imported legacy rows alone do not count.
+_PUBLICATIONS = """
+    SELECT s.skill_id AS name, v.title, v.version, v.description,
+           v.manifest -> 'SKILL.md' AS entry, {content} AS content
+    FROM platforma_shared_skills s
+    JOIN platforma_skill_workflows w ON w.skill_id = s.skill_id
+    JOIN platforma_skill_versions v ON v.skill_id = s.skill_id
+        AND v.revision = w.published_revision AND v.fingerprint = s.fingerprint
+    WHERE s.origin = 'uploaded' AND w.stage <> 'archived'
+      AND v.manifest ? 'SKILL.md'
+      AND EXISTS (SELECT 1 FROM platforma_skill_workflow_events e
+                  WHERE e.skill_id = w.skill_id AND e.action = 'published')
+"""
+
+
+def publications(skill=None):
+    if not skill_library.enabled():
+        return []
+    sql = _PUBLICATIONS.format(content="NULL" if skill is None else "v.files ->> 'SKILL.md'")
+    with skill_library._db() as conn, conn.cursor() as cur:
+        if skill is None:
+            cur.execute(sql)
+        else:
+            cur.execute(sql + " AND s.skill_id = %s", (skill,))
+        return cur.fetchall()
+
+
+def _rows(policy, skill=None):
+    if not corporate_skills.enabled():
+        raise PermissionError("disabled")
+    excluded = set(policy["exclude"])
+    if policy["bundled"]:
+        for row in corporate_skills.list_skills(actor=None)["skills"]:
+            name = row["name"]
+            if (not SKILL.fullmatch(name) or name.startswith("shared-") or name in excluded
+                    or MAIN not in row["files"] or skill is not None and skill != name):
+                continue
+            yield row
+    if policy["owner_publications"]:
+        if skill and not skill.startswith("shared-"):
+            return
+        for row in publications(skill):
+            if re.fullmatch(r"shared-[a-f0-9]{32}", row["name"]) and row["name"] not in excluded:
+                yield row
+
+
+def catalogue(policy, query="", limit=8):
+    if not isinstance(query, str) or len(query) > 200 or type(limit) is not int or not 1 <= limit <= 20:
+        raise ValueError("invalid search")
+    phrase = query.strip()
+    question = SearchQuery(phrase)
+    matches = []
+    for row in _rows(policy):
+        score = 1
+        if phrase:
+            score, _ = question.match(row["name"] + "\n" + row["title"], row["description"])
+        if score:
+            matches.append((-score, row["title"].casefold(), row["name"], row))
+    matches.sort(key=lambda hit: hit[:3])
+    entries = []
+    for _, _, name, row in matches[:limit] if phrase else matches:
+        item = {"id": name, "title": row["title"]}
+        if phrase:
+            item["description"] = row["description"][:350]
+        entries.append(item)
+    return {"count": len(matches), "skills": entries}
+
+
+def read(policy, skill, offset=0, version=""):
+    if not isinstance(skill, str) or not SKILL.fullmatch(skill) or skill in policy["exclude"]:
+        raise PermissionError("unavailable")
+    if type(offset) is not int or offset < 0 or not isinstance(version, str):
+        raise ValueError("invalid offset")
+    row = next(_rows(policy, skill), None)
+    if row is None:
+        raise PermissionError("unavailable")
+    if offset and version != row["version"]:
+        raise ValueError("version changed")
+    if skill.startswith("shared-"):
+        content = row["content"]
+        if not isinstance(content, str) or not isinstance(row["entry"], dict):
+            raise ValueError("integrity")
+        blob = content.encode("utf-8")
+        spec = row["entry"]
+        if len(blob) != spec["bytes"] or hashlib.sha256(blob).hexdigest() != spec["sha256"]:
+            raise ValueError("integrity")
+        content = skill_library._text(blob)
+    else:
+        content = corporate_skills.read_skill(skill, path=MAIN, actor=None)["content"]
+    if offset >= len(content):
+        raise ValueError("invalid offset")
+    end = offset + 8000
+    return {"id": skill, "title": row["title"], "version": row["version"],
+            "instruction": content[offset:end], "next_offset": end if end < len(content) else None}
+
+
+def guide(policy):
+    from gateway_mcp.services.auth import resource_url
+    return {
+        "summary": policy["company"],
+        "start": "Опишите задачу, выберите навык и попросите применить его к вашим материалам.",
+        "scope": "Общий коннектор читает справку и инструкции. Он не выполняет операции от имени сотрудника.",
+        "personal": "Для сделок и БЗ 2.0 подключите личный MCP через OAuth под своей учётной записью Битрикс24.",
+        "personal_mcp": resource_url(),
+    }

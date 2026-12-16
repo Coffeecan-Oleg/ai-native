@@ -1,0 +1,214 @@
+"""Company MCP wire contract with temporary keys, actual SDK and isolated audit."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from starlette.testclient import TestClient
+from gateway_mcp.mcp_runtime import create_server
+from gateway_mcp.services import auth, company_keys as keys, company_connector as connector
+from gateway_mcp.services import company_library as library, observability, corporate_skills
+
+
+def server():
+    return create_server(name="test", token_verifier=auth.token_verifier(), auth=auth.mcp_auth_settings())
+
+
+class CompanyTest(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.home / "mount" / "policy.json"
+        self.path.parent.mkdir()
+        self.policy = dict(version=1, bundled=True, owner_publications=False, exclude=[],
+                           tokens=[], company="Общая справка из тестового примера")
+        self.save()
+        self.key = keys.update(self.path, output=self.home / "secret")["issued"]
+        self.token = (self.home / "secret").read_text()
+        self.events = []
+        self.enterContext(patch.object(observability, "append_audit_event", side_effect=self.record))
+        self.enterContext(patch.dict(os.environ, {
+            "GATEWAY_LOGIN_PROVIDER": "bitrix24", "GATEWAY_AUTH_ENABLED": "true",
+            "GATEWAY_ISSUER_URL": "https://testserver", "GATEWAY_PUBLIC_URL": "https://testserver",
+            "GATEWAY_RESOURCE_URL": "https://testserver/mcp", "GATEWAY_HOST": "0.0.0.0",
+            "GATEWAY_COMPANY_MCP_POLICY_FILE": str(self.path), "GATEWAY_CORPORATE_SKILLS_ENABLED": "true",
+            "GATEWAY_PLATFORMA_SKILL_LIBRARY_ENABLED": "true",
+        }))
+        self.app = server().streamable_http_app()
+        self.http = self.enterContext(TestClient(self.app, base_url="https://testserver"))
+        self.headers = {"Authorization": "Bearer " + self.token, "Accept": "application/json, text/event-stream"}
+
+    def record(self, payload):
+        self.events.append(payload)
+        return True
+
+    def save(self):
+        self.path.write_text(json.dumps(self.policy, ensure_ascii=False), encoding="utf-8")
+        self.path.chmod(0o600)
+
+    def post(self, method="tools/list", params=None, *, url=connector.PATH, headers=None, rid=1):
+        rpc = dict(jsonrpc="2.0", method=method, params=params or {})
+        if rid is not None:
+            rpc["id"] = rid
+        return self.http.post(url, json=rpc, headers=self.headers if headers is None else headers)
+
+    def tool(self, name, **args):
+        r = self.post("tools/call", {"name": name, "arguments": args})
+        self.assertEqual(r.status_code, 200)
+        result = r.json()["result"]
+        self.assertFalse(result["isError"], result["content"][0]["text"][:150])
+        return json.loads(result["content"][0]["text"])
+
+    def test_wire_handshake_and_exact_tools(self):
+        r = self.post("initialize", dict(protocolVersion="2025-06-18", capabilities={},
+                                         clientInfo=dict(name="fixture", version="1")))
+        self.assertEqual(r.json()["result"]["serverInfo"]["name"], "company-library")
+        self.assertNotIn("mcp-session-id", r.headers)
+        self.assertEqual(self.post("notifications/initialized", rid=None).status_code, 202)
+        r = self.post()
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        tools = r.json()["result"]["tools"]
+        self.assertEqual({t["name"] for t in tools}, {"company_guide", "company_skill_read", "company_skill_list"})
+        for tool in tools:
+            self.assertTrue(tool["annotations"]["readOnlyHint"])
+            self.assertFalse(tool["annotations"]["destructiveHint"])
+            self.assertNotIn("ctx", tool["inputSchema"]["properties"])
+
+    def test_real_catalogue_search_read_and_guide(self):
+        skills = self.tool("company_skill_list")
+        self.assertGreaterEqual(skills["count"], 5)
+        self.assertEqual(set(skills["skills"][0]), {"title", "id"})
+        found = self.tool("company_skill_list", query="протокол")
+        self.assertIn("meeting-protocol", [s["id"] for s in found["skills"]])
+        data = self.tool("company_skill_read", skill="meeting-protocol")
+        self.assertTrue(data["instruction"])
+        self.assertNotIn("author", data)
+        self.assertNotIn("read_receipt", data)
+        self.assertEqual(self.tool("company_guide")["summary"], self.policy["company"])
+        self.assertEqual(len(self.events), 4)
+        self.assertEqual(self.events[2]["arguments"]["gateway_request_id"], data["gateway_request_id"])
+
+    def test_protected_personal_mcp_stays_separate(self):
+        self.assertEqual(self.post(url="/mcp").status_code, 401)
+        self.assertEqual(self.post(headers={}).status_code, 401)
+        self.assertEqual(self.post(headers={"Authorization": "Bearer unrelated"}).status_code, 401)
+        self.assertEqual(self.post(url=connector.PATH + "?ignored=1").status_code, 400)
+        self.assertEqual(self.http.get(connector.PATH, headers=self.headers).status_code, 405)
+        self.assertEqual(self.post(headers=self.headers | {"Origin": "https://unrelated.invalid"}).status_code, 403)
+
+    def test_denies_individual_and_write_tools_even_by_name(self):
+        for name in ("gateway_deal_search", "gateway_deal_get", "gateway_call_tool",
+                     "gateway_knowledge_search", "gateway_knowledge_document_get", "gateway_telemetry_skill_stats",
+                     "gateway_access_profile", "gateway_telemetry_skill_started", "gateway_corporate_skill_read"):
+            r = self.post("tools/call", {"name": name, "arguments": {}})
+            self.assertEqual(r.status_code, 403)
+        self.assertTrue(all(e["decision"] == "deny" and e["tool"] == "unlisted" for e in self.events))
+
+    def test_no_personal_attribution_or_query_in_audit(self):
+        self.headers.update({"X-User-Id": "777", "Cookie": "example=private"})
+        self.tool("company_skill_list", query="вымышленный-запрос", limit=1)
+        evt = self.events[0]
+        self.assertEqual(evt["actor"]["subject"], "service:company-mcp:" + self.key)
+        self.assertEqual(evt["event"], "company_connector_call")
+        encoded = json.dumps(evt, ensure_ascii=False)
+        for text in ("вымышленный-запрос", "example=private", self.token, "X-User-Id"):
+            self.assertNotIn(text, encoded)
+
+    def test_limited_read_and_immediate_exclusion(self):
+        self.policy = keys.load(self.path)
+        self.policy["exclude"] = ["meeting-protocol"]
+        self.save()
+        self.assertNotIn("meeting-protocol", str(self.tool("company_skill_list")))
+        for skill in ("meeting-protocol", "name unknown"):
+            r = self.post("tools/call", {"name": "company_skill_read", "arguments": {"skill": skill}})
+            self.assertTrue(r.json()["result"]["isError"])
+            self.assertNotIn(skill, r.text)
+
+    def test_disabled_by_default(self):
+        with patch.dict(os.environ, {"GATEWAY_COMPANY_MCP_POLICY_FILE": ""}):
+            with TestClient(server().streamable_http_app(), base_url="https://testserver") as c:
+                self.assertEqual(c.post(connector.PATH, headers=self.headers).status_code, 404)
+        for env in [{"GATEWAY_AUTH_ENABLED":"false"}, {"GATEWAY_LOGIN_PROVIDER":"other"},
+                    {"GATEWAY_MCP_PATH":connector.PATH}]:
+            with patch.dict(os.environ, env), self.assertRaises(RuntimeError):
+                server().streamable_http_app()
+
+    def test_rotate_and_revoke_live_without_restart(self):
+        dest = self.home / "second"
+        new = keys.update(self.path, output=dest)
+        secondary = self.headers | {"Authorization": "Bearer " + dest.read_text()}
+        self.assertEqual(self.post().status_code, 200)
+        self.assertEqual(self.post(headers=secondary).status_code, 200)
+        with self.assertRaises(ValueError):
+            keys.update(self.path, output=self.home / "third")
+        keys.update(self.path, revoke=self.key)
+        self.assertEqual(self.post().status_code, 401)
+        self.assertEqual(self.post(headers=secondary).status_code, 200)
+        keys.update(self.path, revoke=new["issued"])
+        self.assertEqual(self.post(headers=secondary).status_code, 401)
+
+    def test_expiry_and_policy_failure_are_closed(self):
+        self.policy = keys.load(self.path)
+        grant = self.policy["tokens"][0]
+        grant["issued"] = int(time.time()) - 3600
+        grant["expires"] = int(time.time()) - 1
+        self.save()
+        self.assertEqual(self.post().status_code, 401)
+        self.policy["bundled"] = "true"
+        self.save()
+        self.assertEqual(self.post().status_code, 503)
+        self.path.unlink()
+        self.assertEqual(self.post().status_code, 503)
+
+    def test_key_cannot_replace_input_or_be_written_inside_mount(self):
+        before = self.path.read_bytes()
+        self.assertNotIn(self.token.encode(), before)
+        with self.assertRaises(FileExistsError):
+            keys.update(self.path, output=self.home / "secret")
+        with self.assertRaises(ValueError):
+            keys.update(self.path, output=self.path.parent / "raw")
+        with self.assertRaises(ValueError):
+            keys.update(self.path, output=self.home / "bad", days=91)
+        with self.assertRaises(ValueError):
+            keys.update(self.path, revoke="invalid")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_bounded_request_volume(self):
+        self.assertEqual(self.post(params={"padding":"a" * 66000}).status_code, 413)
+        with patch.object(connector, "MAX_PER_MINUTE", 1):
+            self.assertEqual(self.post().status_code, 429)
+
+    def test_in_flight_revocation_before_dispatch(self):
+        granted = keys.load(self.path)
+        with patch.object(keys, "load", side_effect=[granted, self.policy]):
+            self.assertEqual(self.post().status_code, 401)
+
+    def test_read_until_last_chunk(self):
+        first = self.tool("company_skill_read", skill="meeting-protocol")
+        text = first["instruction"]
+        while first["next_offset"] is not None:
+            first = self.tool("company_skill_read", skill=first["id"],
+                              offset=first["next_offset"], version=first["version"])
+            text += first["instruction"]
+        self.assertEqual(text, corporate_skills.read_skill("meeting-protocol")["content"])
+
+    def test_configured_disabled_sources_return_empty_result(self):
+        self.policy = keys.load(self.path)
+        self.policy.update(bundled=False, owner_publications=False)
+        self.save()
+        self.assertEqual(self.tool("company_skill_list")["count"], 0)
+        self.assertEqual(self.tool("company_guide")["personal_mcp"], "https://testserver/mcp")
+
+    def test_no_broadening_on_missing_catalogue_or_db(self):
+        with patch.object(corporate_skills, "enabled", return_value=False):
+            with self.assertRaises(PermissionError):
+                library.catalogue(self.policy)
+        with patch.object(library, "publications", side_effect=RuntimeError("should not escape")):
+            self.policy = keys.load(self.path)
+            self.policy.update(owner_publications=True)
+            self.save()
+            r = self.post("tools/call", {"name":"company_skill_list"})
+            self.assertTrue(r.json()["result"]["isError"])
+            self.assertNotIn("should not escape", r.text)

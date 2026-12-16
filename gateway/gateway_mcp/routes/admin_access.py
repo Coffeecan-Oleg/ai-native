@@ -91,8 +91,14 @@ def _guard(handler):
         actor = web_actor(request)
         if actor is None:
             return login_redirect("/admin")
+        from gateway_mcp.routes.training_admin import is_training_visitor, overview_response
+        if is_training_visitor(actor) and request.url.path == "/admin":
+            return await overview_response(actor)
         if not has_scope(actor, "access:admin"):
             return PlainTextResponse("access:admin is required.", status_code=403)
+        from gateway_mcp.services import corporate_access
+        if corporate_access.enabled() and request.url.path.startswith('/admin/access-requests'):
+            return PlainTextResponse('Базовый корпоративный доступ открывается при личном входе.',status_code=410)
         try:
             response = await handler(request, actor)
         except PermissionError:
@@ -133,6 +139,9 @@ def _guard(handler):
             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         )
+        if corporate_access.enabled() and request.url.path == "/admin":
+            from gateway_mcp.routes.in_app_help import attach
+            return attach(response, actor, "overview")
         return response
 
     return guarded
@@ -143,6 +152,11 @@ def register_admin_access_routes(mcp):
     @_guard
     async def overview(request, actor):
         await run_in_threadpool(require_current_admin, actor)
+        from gateway_mcp.services import corporate_access
+        if corporate_access.enabled() and request.query_params.get('view') == 'tasks':
+            from gateway_mcp.routes.employee_tasks import overview as task_page
+            return HTMLResponse(admin_shell(title="Рабочие задачи", active="tasks", actor=actor,
+                                            body=task_page(actor), shell_width="1320px"))
         raw_days = request.query_params.get("days", "30")
         days = int(raw_days) if raw_days in {"7", "30", "90"} else 30
         jobs = [
@@ -338,6 +352,12 @@ def register_admin_access_routes(mcp):
         users = await run_in_threadpool(
             admin_users_page, query=query, offset=offset, limit=PAGE_SIZE + 1
         )
+        from gateway_mcp.services import corporate_access
+        if corporate_access.enabled():
+            from gateway_mcp.routes.corporate_ui import roster_body
+            body = roster_body(users[:PAGE_SIZE], query)
+            body += _pager("/admin/users", offset, len(users) > PAGE_SIZE, {"q": query})
+            return _page(actor, "Сотрудники и входы", "users", body)
         body = f'<form method="get" class="access-form"><label>Почта или учётная запись<input name="q" value="{escape(query)}" maxlength="200"></label><div><button type="submit">Найти</button></div></form>'
         rows = []
         for user in users[:PAGE_SIZE]:
@@ -364,6 +384,10 @@ def register_admin_access_routes(mcp):
         user = await run_in_threadpool(admin_user_get, subject)
         if user is None:
             return PlainTextResponse("Пользователь не найден.", status_code=404)
+        from gateway_mcp.services import corporate_access
+        if corporate_access.enabled():
+            from gateway_mcp.routes.corporate_ui import employee_body
+            return _page(actor, "Сотрудник и входы", "users", employee_body(user))
         offset = _offset(request)
         grants = await run_in_threadpool(
             admin_user_grants, user, offset=offset, limit=PAGE_SIZE + 1
@@ -407,6 +431,12 @@ def register_admin_access_routes(mcp):
             + "</section>"
         )
         body += '<section class="access-band"><h2>Прямые назначения ресурсов</h2>'
+        body += ("<p>Здесь перечислены отдельные правила доступа, а не итоговые права аккаунта. "
+                 "Строка read означает чтение указанного ресурса. В учебной Платформе "
+                 "чтение platforma · * и запись platforma · sandbox_requests · sandbox "
+                 "выдаются отдельно. Для изменения заявок через MCP также нужны "
+                 "platforma:write, действующее одобрение участника и разрешение в его личном подключении. "
+                 "Роль администратора сама по себе эти ограничения не отменяет.</p>")
         body += (
             _table(
                 ["Система и ресурс", "Действия", "Состояние", "Срок"],
