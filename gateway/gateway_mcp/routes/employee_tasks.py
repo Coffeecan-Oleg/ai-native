@@ -12,22 +12,7 @@ from gateway_mcp.services.policy import has_scope
 CATALOG = '/platforma/skills'
 _CSS = Path(__file__).resolve().parents[1] / 'branding_assets' / 'workspace.css'
 STYLES = '<style>' + _CSS.read_text(encoding='utf-8') + '</style>'
-COPY_SCRIPT = """(() => {
-    const button = document.getElementById('copy-task');
-    const prompt = document.getElementById('task-prompt');
-    const status = document.getElementById('copy-status');
-    button.hidden = false;
-    button.addEventListener('click', async () => {
-        try {
-            await navigator.clipboard.writeText(prompt.value);
-            status.textContent = 'Запрос скопирован. Вставьте его в свой ИИ-чат.';
-        } catch {
-            prompt.focus();
-            prompt.select();
-            status.textContent = 'Текст выделен. Используйте команду «Копировать».';
-        }
-    });
-})();"""
+COPY_SCRIPT = (Path(__file__).resolve().parents[1] / 'help_assets' / 'skill-prompt.js').read_text(encoding='utf-8')
 
 # Original line symbols. Only static path data and numeric coordinates enter SVG.
 _PATHS = {
