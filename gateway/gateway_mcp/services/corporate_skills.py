@@ -33,22 +33,36 @@ def list_skills(actor=None):
             'execution': 'client-side only; this MCP never executes the skill'}
 
 
-def search_skills(actor, query, limit):
+def ranked_skills(rows, query, *, match_author=False):
+    from gateway_mcp.services.employee_tasks import scenario_for, task_words
     from gateway_mcp.services.text_search import SearchQuery
-    catalogue = list_skills(actor)
     question = SearchQuery(query)
+    words = task_words(question)
     results = []
-    for skill in catalogue['skills']:
+    for skill in rows:
         if skill.get('publication_state', 'published') != 'published':
             continue
         score, _ = question.match(skill['name'] + '\n' + skill['title'], skill['description'])
+        if match_author:
+            # Browser search preserves literal substrings including the visible author.
+            attrs = (skill['title'], skill['name'], skill['description'], str(skill.get('author', '')))
+            if any(question.text in v.casefold().replace('ё', 'е') for v in attrs):
+                score = max(score, 20)
+        scenario = scenario_for(skill)
+        if scenario and scenario.matches(words):
+            score = max(score, 60)
         if score:
             results.append((score, skill))
     results.sort(key=lambda row: (-row[0], row[1]['name']))
+    return [skill for _, skill in results]
+
+
+def search_skills(actor, query, limit):
+    results = ranked_skills(list_skills(actor)['skills'], query)
     fields = ('name', 'title', 'description', 'version', 'origin', 'publication_state',
               'trust', 'reviewed', 'review_notice')
     hits = [{key: skill[key] for key in fields if key in skill}
-            for _, skill in results[:max(1, min(limit, 50))]]
+            for skill in results[:max(1, min(limit, 50))]]
     return {'ok': True, 'count': len(hits), 'skills': hits}
 
 

@@ -135,14 +135,14 @@ def launch_page(actor):
     The rendered page contains no upstream token and no Gateway JWT.
     """
     from gateway_mcp.routes.admin_ui import admin_shell
-    from gateway_mcp.routes.corporate_ui import guide_body
+    from gateway_mcp.routes.employee_tasks import overview
     from gateway_mcp.services.corporate_access import is_owner
     body = ('<p id="bitrix-frame-status" role="status" data-state="starting">'
             'Проверяем связь с Битрикс24 и встроенную сессию…</p>'
             '<div id="bitrix-frame-problem" class="banner error" role="alert" hidden></div>'
-            + guide_body())
-    response = HTMLResponse(admin_shell(title='Платформа Акметрон', active='overview',
-        actor=actor, body=body, training_reader=not is_owner(actor),
+            + overview(actor))
+    response = HTMLResponse(admin_shell(title='Платформа Акметрон', active='tasks' if is_owner(actor) else 'overview',
+        actor=actor, body=body, shell_width='1320px', training_reader=not is_owner(actor),
         extra_head='<script defer src="/auth/bitrix24/frame-client.js"></script>'))
     headers = frame_headers()
     headers['Content-Security-Policy'] = (

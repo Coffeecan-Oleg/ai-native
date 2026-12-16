@@ -152,6 +152,11 @@ def register_admin_access_routes(mcp):
     @_guard
     async def overview(request, actor):
         await run_in_threadpool(require_current_admin, actor)
+        from gateway_mcp.services import corporate_access
+        if corporate_access.enabled() and request.query_params.get('view') == 'tasks':
+            from gateway_mcp.routes.employee_tasks import overview as task_page
+            return HTMLResponse(admin_shell(title="Рабочие задачи", active="tasks", actor=actor,
+                                            body=task_page(actor), shell_width="1320px"))
         raw_days = request.query_params.get("days", "30")
         days = int(raw_days) if raw_days in {"7", "30", "90"} else 30
         jobs = [

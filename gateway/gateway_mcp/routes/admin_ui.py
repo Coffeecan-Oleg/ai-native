@@ -28,7 +28,12 @@ def admin_shell(
     training_reader: bool = False,
 ) -> str:
     from gateway_mcp.services.platforma_onboarding import enabled, is_owner
+    from gateway_mcp.services import corporate_access
     is_admin = has_scope(actor, "access:admin")
+    workspace_css = ""
+    if corporate_access.enabled():
+        from gateway_mcp.routes.employee_tasks import STYLES
+        workspace_css = STYLES
     nav = _navigation(active=active, is_admin=is_admin,
                       training_enabled=enabled() and (is_owner(actor) or training_reader),
                       training_reader=training_reader)
@@ -246,6 +251,7 @@ def admin_shell(
       </style>
       {extra_head}
       {branding.head()}
+      {workspace_css}
     </head>
     <body>
       <div class="app-shell">
@@ -267,25 +273,39 @@ def admin_shell(
 def _navigation(*, active: str, is_admin: bool, training_enabled: bool = False, training_reader: bool = False) -> str:
     from gateway_mcp.services import corporate_access
     if corporate_access.enabled():
-        items = [
-            ('overview', 'Обзор', '/admin'),
+        from gateway_mcp.routes.employee_tasks import icon
+
+        def group(title, items):
+            links = []
+            for key, label, href in items:
+                current = ' aria-current="page"' if key == active else ''
+                style = ' active' if key == active else ''
+                links.append(f'<a class="nav-link{style}" href="{href}"{current}>{icon(key)}{escape(label)}</a>')
+            return '<div class="nav-group"><div class="nav-label">'+title+'</div>'+''.join(links)+'</div>'
+
+        result = group('Рабочее место', [
+            ('tasks' if is_admin else 'overview', 'Рабочие задачи', '/admin?view=tasks' if is_admin else '/admin'),
             ('skill-library', 'Каталог навыков', '/platforma/skills'),
-            ('audit', 'Журнал событий' if is_admin else 'Мои обращения к MCP', '/admin/audit'),
-            ('telemetry', 'Учёт навыков' if is_admin else 'Мои запуски навыков', '/admin/telemetry/skills'),
             ('how-it-works', 'Как это работает', '/platforma/how-it-works'),
             ('connection-check', 'Проверить подключение', '/platforma/connection'),
-        ]
+        ])
+        result += group('Активность', [
+            ('audit', 'Журнал событий' if is_admin else 'Мои обращения к MCP', '/admin/audit'),
+            ('telemetry', 'Учёт навыков' if is_admin else 'Мои запуски навыков', '/admin/telemetry/skills'),
+        ])
         if is_admin:
-            items += [('users', 'Сотрудники и входы', '/admin/users'),
-                      ('showcase', 'Использование AI', '/admin/showcase'),
-                      ('people', 'Люди и AI', '/admin/people'),
-                      ('agents', 'Автономные агенты', '/admin/agents'),
-                      ('metrics', 'Состояние шлюза', '/admin/metrics'),
-                      ('integration-status', 'Интеграции', '/admin/integrations/status'),
-                      ('activity-notifications', 'Уведомления', '/admin/activity-notifications')]
-        items += [('reader-status', 'Мой доступ', '/join'), ('logout', 'Выйти', '/auth/logout')]
-        return '<div class="nav-group"><div class="nav-label">Платформа Акметрон</div>' + ''.join(
-            _nav_link(key, label, href, active) for key, label, href in items) + '</div>'
+            result += group('Управление', [
+                ('overview', 'Команда и AI', '/admin'),
+                ('users', 'Сотрудники и входы', '/admin/users'),
+                ('showcase', 'Использование AI', '/admin/showcase'),
+                ('people', 'Люди и AI', '/admin/people'),
+                ('agents', 'Автономные агенты', '/admin/agents'),
+                ('metrics', 'Состояние шлюза', '/admin/metrics'),
+                ('integration-status', 'Интеграции', '/admin/integrations/status'),
+                ('activity-notifications', 'Уведомления', '/admin/activity-notifications'),
+            ])
+        return result + group('Профиль', [('reader-status', 'Мой доступ', '/join'),
+                                          ('logout', 'Выйти', '/auth/logout')])
     if training_reader:
         return '<div class="nav-group"><div class="nav-label">Платформа</div>' + ''.join(
             _nav_link(key, label, href, active) for key, label, href in (

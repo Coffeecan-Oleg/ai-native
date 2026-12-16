@@ -52,7 +52,7 @@ def content():
     if corporate_access.enabled():
         from gateway_mcp.routes.corporate_ui import guide_text
         text = guide_text()
-        return {'updated':'03.11.2026','documents':{'memo':text,'message':text,'card':text}}
+        return {'updated':'16.12.2026','documents':{'memo':text,'message':text,'card':text}}
     data = json.loads((ASSETS/'platforma-guide.json').read_text(encoding='utf-8'))
     return data
 
