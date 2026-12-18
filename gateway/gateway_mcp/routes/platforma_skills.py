@@ -76,6 +76,9 @@ async def _handle(request, operation):
     try:
         actor = await _actor(request)
         if actor is None:
+            if request.method == 'GET' and request.url.path == PATH+'/collaborate':
+                query = {k:v for k,v in request.query_params.items() if k in ('id','tab','version','proposal','restore') and len(v)<=128}
+                return login_redirect(url(PATH+'/collaborate', **query))
             return login_redirect(PATH)
         response = await operation(request, actor)
         if request.method == 'GET':
@@ -119,7 +122,7 @@ def _check_csrf(request, actor, form):
 
 
 def _bundled():
-    return corporate_skills.list_skills()['skills']
+    return corporate_skills.list_skills(include_editions=True)['skills']
 
 
 async def _catalog(request, actor):
@@ -145,9 +148,13 @@ async def _catalog(request, actor):
         state = await to_thread(skill_workspace.read, actor, rows)
         visible = skill_workspace.published(rows)
         rows = [visible[k] for k in state[section]]
+    pending = 0
+    if rows and skill_lifecycle.enabled() and section == 'all' and auth_enabled() and 'authorization' not in request.headers:
+        from gateway_mcp.services import skill_collaboration
+        pending = await to_thread(skill_collaboration.inbox, actor, total=True, rows=rows)
     body = await to_thread(workspace.catalogue, rows, query, source, category, layout,
                            lifecycle=skill_lifecycle.enabled(), activity=skill_activity.enabled(),
-                           owner=onboarding.is_owner(actor), section=section)
+                           owner=onboarding.is_owner(actor), section=section, pending=pending)
     return _response(actor, body, active='skill-library' if section == 'all' else section)
 
 
@@ -219,6 +226,9 @@ async def _detail(request, actor):
         details = ('<details class="ak-disclosure"><summary>Возможности и доступ</summary>'
                    + capability_panel(report)+'<p><a href="'+e(url(PATH+'/activity',skill=identifier))
                    +'">Мои чтения и запуски этого навыка</a></p></details>')
+    if skill_lifecycle.enabled():
+        from gateway_mcp.routes.skill_collaboration import menu, CSS as contribution_styles
+        body += contribution_styles + menu(row)
     body += workspace.workspace_marker('detail', identifier)
     body+='<p class="ak-description">'+e(row['description'])+'</p>'
     if row['origin']=='uploaded':

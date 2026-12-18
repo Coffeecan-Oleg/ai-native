@@ -41,7 +41,7 @@ def _rows(policy, skill=None):
         raise PermissionError("disabled")
     excluded = set(policy["exclude"])
     if policy["bundled"]:
-        for row in corporate_skills.list_skills(actor=None)["skills"]:
+        for row in corporate_skills.list_skills(actor=None, include_editions=policy["owner_publications"])["skills"]:
             name = row["name"]
             if (not SKILL.fullmatch(name) or name.startswith("shared-") or name in excluded
                     or MAIN not in row["files"] or skill is not None and skill != name):
@@ -97,7 +97,10 @@ def read(policy, skill, offset=0, version=""):
             raise ValueError("integrity")
         content = skill_library._text(blob)
     else:
-        content = corporate_skills.read_skill(skill, path=MAIN, actor=None)["content"]
+        result = corporate_skills.read_skill(skill, path=MAIN, actor=None, include_editions=policy["owner_publications"])
+        if result.get("skill_version", row["version"]) != row["version"]:
+            raise ValueError("version changed")
+        content = result["content"]
     if offset >= len(content):
         raise ValueError("invalid offset")
     end = offset + 8000

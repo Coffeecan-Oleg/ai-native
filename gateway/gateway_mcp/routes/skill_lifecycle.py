@@ -28,7 +28,7 @@ def _form(token,row,action,label,*,review=False):
     return text+'<button>'+ui.e(label)+'</button></form>'
 
 
-def _review_panel(report,skill_id):
+def _review_panel(report,skill_id,*,proposal=False):
     messages={
         'version_mismatch':'Версия в заголовке SKILL.md отличается от версии в карточке. Проверьте обе метки.',
         'header_invalid':'Не удалось разобрать заголовок SKILL.md. Проверьте YAML и поля версии.',
@@ -49,6 +49,9 @@ def _review_panel(report,skill_id):
     if report['issues']:
         body+='<div class="table-wrap"><table style="min-width:600px"><thead><tr><th>Файл / строка</th><th>Что проверить</th></tr></thead><tbody>'
         for item in report['issues']:
+            if proposal:
+                body+='<tr><td>'+ui.e(item['path'])+' · '+str(item['line'])+'</td><td>'+ui.e(messages[item['code']])+'</td></tr>'
+                continue
             link=_url(id=skill_id,version=report['snapshot_revision'],path=item['path'])
             body+='<tr><td><a href="'+ui.e(link)+'"><code style="overflow-wrap:anywhere">'+ui.e(item['path'])+'</code></a><br>Строка '+str(item['line'])+'</td><td>'+ui.e(messages[item['code']])+'</td></tr>'
         body+='</tbody></table></div>'
@@ -127,6 +130,10 @@ async def _detail(request,actor):
     token=_csrf(request,actor)
     historical=version['revision']!=row['candidate_revision']
     body='<h1>'+ui.e(version['title'])+'</h1><p><a href="'+PATH+'">Черновики и проверка</a> · <a href="'+ui.PATH+'">Общий каталог</a></p>'
+    if data.get('source'):
+        ref=data['source']
+        original=ui.url(ui.PATH+'/view',id=ref['source_id'])
+        body+=f'<p>Самостоятельный вариант. <a href="{ui.e(original)}">Исходный навык</a> · версия {ui.e(ref["source_version"])}</p>'
     body+='<section class="panel"><p>Состояние: <strong>'+ui.e(service.LABELS[row['stage']])+'</strong>. Версия материала: '+ui.e(version['version'])+'.</p><p>Постоянный ID: <code>'+ui.e(skill_id)+'</code></p>'
     if row['published_revision'] is not None and row['stage'] in {'draft','review'}:
         body+='<p>В MCP остаётся прежняя опубликованная версия. Этот черновик видят только автор и владелец.</p>'

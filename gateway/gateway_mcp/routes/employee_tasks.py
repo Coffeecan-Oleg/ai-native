@@ -125,7 +125,7 @@ def _match(rows, query):
     return corporate_skills.ranked_skills(rows, query, match_author=True)
 
 
-def catalogue(rows, query, source, category, layout, *, lifecycle, activity, owner, section='all'):
+def catalogue(rows, query, source, category, layout, *, lifecycle, activity, owner, section='all', pending=0):
     # All records, including counts, come from the caller's filtered catalogue.
     available = [r for r in rows if r.get('publication_state', 'published') == 'published'
                  and (source == 'all' or r['origin'] == source or source == 'mine' and r.get('is_author'))]
@@ -146,6 +146,8 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
     actions = f'<a class="button" href="{CATALOG}/upload">{icon("plus")}Загрузить навык</a>'
     manage = ''
     if lifecycle:
+        count = f' · ждут проверки ({pending})' if pending else ''
+        manage += f'<a href="{CATALOG}/collaborate">Предложения{count}</a>'
         manage += (f'<a href="{CATALOG}/manage">Мои черновики и версии'
                    + (' · очередь проверки' if owner else '') + '</a>')
     if activity:

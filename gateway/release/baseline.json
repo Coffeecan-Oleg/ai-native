@@ -53,9 +53,9 @@
       "size": 5398
     },
     "server.py": {
-      "sha256": "89032f4b3ba71b4162141c85675dd48de9e1f8f244f7dda033186c0d3e3dc725",
-      "lf_sha256": "89032f4b3ba71b4162141c85675dd48de9e1f8f244f7dda033186c0d3e3dc725",
-      "size": 5508
+      "sha256": "981c351d075a6b46777fc8d1568526e6b2668b470fbfed5660dc5a525ca556fb",
+      "lf_sha256": "981c351d075a6b46777fc8d1568526e6b2668b470fbfed5660dc5a525ca556fb",
+      "size": 5629
     },
     "smoke.py": {
       "sha256": "ea87dad3d1ee651ebc691a51814a5df9dc6bff4fe7e880f21d211adab55a40d5",
@@ -348,9 +348,9 @@
       "size": 18827
     },
     "routes/platforma_skills.py": {
-      "sha256": "c1e8952e394c30b415765ec8c5f4541cd057bb681e304acc336652b2e5e62fd4",
-      "lf_sha256": "c1e8952e394c30b415765ec8c5f4541cd057bb681e304acc336652b2e5e62fd4",
-      "size": 24917
+      "sha256": "6faebafbb15b5ace308dc28dc9f5bb7a3674e4317344d0f5b8907fed50884430",
+      "lf_sha256": "6faebafbb15b5ace308dc28dc9f5bb7a3674e4317344d0f5b8907fed50884430",
+      "size": 25718
     },
     "routes/training_admin.py": {
       "sha256": "f60922a4a8865d15d8402345262777bf75505c488da39a61e082f8d62a7f4318",
@@ -463,9 +463,9 @@
       "size": 4439
     },
     "services/corporate_skills.py": {
-      "sha256": "2fcf1d1820720cafa84f7f65ef5356773e646ee67a105bd5ad217257edcda36a",
-      "lf_sha256": "2fcf1d1820720cafa84f7f65ef5356773e646ee67a105bd5ad217257edcda36a",
-      "size": 5655
+      "sha256": "2e1c37ed40f658aa1d8d443a78d35f3bbb7a9dc287e5b428f07d381a057b29e2",
+      "lf_sha256": "2e1c37ed40f658aa1d8d443a78d35f3bbb7a9dc287e5b428f07d381a057b29e2",
+      "size": 7090
     },
     "services/credential_checks.py": {
       "sha256": "1acf6d8b847e209ee9872c2d70f11fc868c52fde934db3f725a985ae77fd416c",
@@ -713,9 +713,9 @@
       "size": 14277
     },
     "services/corporate_access.py": {
-      "sha256": "0962ddbf466a44155601fa43fa14f8a600c8744e24de7b37bb534bb5ee3ab099",
-      "lf_sha256": "0962ddbf466a44155601fa43fa14f8a600c8744e24de7b37bb534bb5ee3ab099",
-      "size": 12040
+      "sha256": "406e87ce2a04745d0c818594f75ec07eac9863b1c1f989f7baf43813c0092911",
+      "lf_sha256": "406e87ce2a04745d0c818594f75ec07eac9863b1c1f989f7baf43813c0092911",
+      "size": 12072
     },
     "services/corporate_knowledge.py": {
       "sha256": "b1757e4f91b5790b0e8d9b4c7b0ec4c1379a9a5518a6e52dc0d49c4118e22444",
@@ -938,14 +938,14 @@
       "size": 5685
     },
     "routes/skill_lifecycle.py": {
-      "sha256": "fbcf138c43a03cf0181ff477d4256185a7a9eab227e1f6ede314f10ba92c0af2",
-      "lf_sha256": "fbcf138c43a03cf0181ff477d4256185a7a9eab227e1f6ede314f10ba92c0af2",
-      "size": 22411
+      "sha256": "d0c390381f81f09027242923e734e9bbb75e9a973ac7cfaf05f058d3b4ee9887",
+      "lf_sha256": "d0c390381f81f09027242923e734e9bbb75e9a973ac7cfaf05f058d3b4ee9887",
+      "size": 22900
     },
     "services/skill_lifecycle.py": {
-      "sha256": "be1da8016e9e79e92de3c45470aa89f967dd04de4ba406a4625ed050b7a1fc8d",
-      "lf_sha256": "be1da8016e9e79e92de3c45470aa89f967dd04de4ba406a4625ed050b7a1fc8d",
-      "size": 17564
+      "sha256": "c08739faec8d5cf6e1185b99dba8ffb01331e04697c3a02e125693ec3c2bd2bd",
+      "lf_sha256": "c08739faec8d5cf6e1185b99dba8ffb01331e04697c3a02e125693ec3c2bd2bd",
+      "size": 17850
     },
     "help_assets/skill-operations.json": {
       "sha256": "daa44ee4fc7d6fcbbbf84485486ee27d382a05fafd730a800fc74636a434c6eb",
@@ -1083,9 +1083,9 @@
       "size": 9647
     },
     "services/company_library.py": {
-      "sha256": "4a915c0f8dff420c56da38ff75a473029024cf71c64308ba9cdcfe5c5ace61b3",
-      "lf_sha256": "4a915c0f8dff420c56da38ff75a473029024cf71c64308ba9cdcfe5c5ace61b3",
-      "size": 5168
+      "sha256": "2c95fbf88c561288e38826e78466e4523a075fbbc241d9a7e740b60c9dc861eb",
+      "lf_sha256": "2c95fbf88c561288e38826e78466e4523a075fbbc241d9a7e740b60c9dc861eb",
+      "size": 5408
     },
     "help_assets/in-app-help.js": {
       "sha256": "5578499fa2b902f2c9465fa4cdc2094938bbfe9e411e6f44a331ec8cb0d37638",
@@ -1108,9 +1108,9 @@
       "size": 21391
     },
     "routes/employee_tasks.py": {
-      "sha256": "f50a06040c4b38cda3459c5d769f75ab0a1cfe449b87868bec8ebd99314c9e7a",
-      "lf_sha256": "f50a06040c4b38cda3459c5d769f75ab0a1cfe449b87868bec8ebd99314c9e7a",
-      "size": 17292
+      "sha256": "1461964f1c95e9a55398b74d0cfb16c3440e3d0d61da9b1d8f2be77b2df94adc",
+      "lf_sha256": "1461964f1c95e9a55398b74d0cfb16c3440e3d0d61da9b1d8f2be77b2df94adc",
+      "size": 17470
     },
     "services/employee_tasks.py": {
       "sha256": "e55e2f607d77823ba3f50203898290067976a2d1031dd6f233afe9418d01286c",
@@ -1141,6 +1141,21 @@
       "sha256": "685a17e0753f77fa824f0dc2ecbdb1abb0052eed7520947bd3d03a91eb05783d",
       "lf_sha256": "685a17e0753f77fa824f0dc2ecbdb1abb0052eed7520947bd3d03a91eb05783d",
       "size": 5955
+    },
+    "routes/skill_collaboration.py": {
+      "sha256": "29b509f888b1888acf6930a7101433986fe85b5dc0142e18c7e6a33df436d5e7",
+      "lf_sha256": "29b509f888b1888acf6930a7101433986fe85b5dc0142e18c7e6a33df436d5e7",
+      "size": 21744
+    },
+    "services/skill_collaboration.py": {
+      "sha256": "2a6151776bca531a9b69e272a007e2763d425a16845b39034211d41bf11b0cc8",
+      "lf_sha256": "2a6151776bca531a9b69e272a007e2763d425a16845b39034211d41bf11b0cc8",
+      "size": 18494
+    },
+    "services/skill_editions.py": {
+      "sha256": "ccd0565fb50b671ddcde02563f94178078eaf84b88555312a04ea75463d3a5fa",
+      "lf_sha256": "ccd0565fb50b671ddcde02563f94178078eaf84b88555312a04ea75463d3a5fa",
+      "size": 2174
     }
   },
   "private_mounts_excluded": [
@@ -1226,7 +1241,7 @@
     "x-wr-timezone": "2.0.1",
     "yarl": "1.24.5"
   },
-  "migration_count": 31,
+  "migration_count": 32,
   "root_configs": [
     "gateway-tools.json",
     "gateway-policy.json",
@@ -1243,12 +1258,18 @@
     "routes/admin_ui.py",
     "routes/connection_diagnostics.py",
     "routes/corporate_ui.py",
+    "routes/employee_tasks.py",
     "routes/health.py",
     "routes/platforma_skills.py",
+    "routes/skill_collaboration.py",
     "routes/skill_lifecycle.py",
     "server.py",
+    "services/company_library.py",
     "services/connection_diagnostics.py",
     "services/corporate_access.py",
+    "services/corporate_skills.py",
+    "services/skill_collaboration.py",
+    "services/skill_editions.py",
     "services/skill_library.py",
     "services/skill_lifecycle.py",
     "tools/access_requests.py"
