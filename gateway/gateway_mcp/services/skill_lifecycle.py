@@ -131,24 +131,28 @@ def create_draft(actor,*,title,filename,content,upload_key,bundled):
     payload=_payload(title,library.parse_upload(filename,content))
     with library._db() as conn,conn.cursor() as cur:
         library._lock(cur)
-        cur.execute('select * from platforma_skill_workflows where upload_key=%s',(key,))
-        old=cur.fetchone()
-        if old:
-            if old['author_subject']!=actor.subject or old['upload_fingerprint']!=payload['fingerprint']:
-                raise ValueError('Форма уже использована для другой загрузки.')
-            return {'name':old['skill_id'],'revision':old['revision'],'replayed':True}
-        cur.execute('''select skill_id,author_subject from platforma_shared_skills where origin='uploaded'
-            union select skill_id,author_subject from platforma_skill_workflows''')
-        rows=cur.fetchall()
-        if len(rows)>=library.MAX_TOTAL or sum(r['author_subject']==actor.subject for r in rows)>=library.MAX_PER_AUTHOR:
-            raise ValueError('Достигнут лимит навыков автора или Платформы.')
-        skill_id='shared-'+uuid4().hex
-        _check_title(cur,payload['title'],skill_id,bundled)
-        cur.execute('''insert into platforma_skill_workflows
-            (skill_id,author_subject,author_label,stage,candidate_revision,upload_key,upload_fingerprint)
-            values (%s,%s,%s,'draft',1,%s,%s) returning *''',
-            (skill_id,actor.subject,(actor.login or 'Сотрудник')[:100],key,payload['fingerprint']))
-        row=cur.fetchone();_insert_snapshot(cur,skill_id,1,payload,actor);_event(cur,row,actor,'draft_created')
+        return _create_locked(cur,actor,key,payload,bundled)
+
+
+def _create_locked(cur,actor,key,payload,bundled):
+    cur.execute('select * from platforma_skill_workflows where upload_key=%s',(key,))
+    old=cur.fetchone()
+    if old:
+        if old['author_subject']!=actor.subject or old['upload_fingerprint']!=payload['fingerprint']:
+            raise ValueError('Форма уже использована для другой загрузки.')
+        return {'name':old['skill_id'],'revision':old['revision'],'replayed':True}
+    cur.execute('''select skill_id,author_subject from platforma_shared_skills where origin='uploaded'
+        union select skill_id,author_subject from platforma_skill_workflows''')
+    rows=cur.fetchall()
+    if len(rows)>=library.MAX_TOTAL or sum(r['author_subject']==actor.subject for r in rows)>=library.MAX_PER_AUTHOR:
+        raise ValueError('Достигнут лимит навыков автора или Платформы.')
+    skill_id='shared-'+uuid4().hex
+    _check_title(cur,payload['title'],skill_id,bundled)
+    cur.execute('''insert into platforma_skill_workflows
+        (skill_id,author_subject,author_label,stage,candidate_revision,upload_key,upload_fingerprint)
+        values (%s,%s,%s,'draft',1,%s,%s) returning *''',
+        (skill_id,actor.subject,(actor.login or 'Сотрудник')[:100],key,payload['fingerprint']))
+    row=cur.fetchone();_insert_snapshot(cur,skill_id,1,payload,actor);_event(cur,row,actor,'draft_created')
     return {'name':skill_id,'revision':1,'replayed':False}
 
 
@@ -157,22 +161,26 @@ def adopt_published(actor,*,skill_id,expected_revision):
     _authorize(actor);_identifier(skill_id)
     with library._db() as conn,conn.cursor() as cur:
         library._lock(cur)
-        cur.execute('select * from platforma_skill_workflows where skill_id=%s',(skill_id,))
-        if cur.fetchone():
-            row=_workflow(cur,actor,skill_id)
-            return row
-        cur.execute("select * from platforma_shared_skills where skill_id=%s and origin='uploaded'",(skill_id,))
-        old=cur.fetchone()
-        if old is None:raise ValueError('Загруженный навык не найден.')
-        if not onboarding.is_owner(actor) and old['author_subject']!=actor.subject:raise PermissionError('Not the author')
-        if type(expected_revision) is not int or expected_revision!=old['revision']:raise ValueError('Обновите карточку навыка.')
-        cur.execute('select path,content,sha256 from platforma_shared_skill_files where skill_id=%s',(skill_id,))
-        files={r['path']:bytes(r['content']) for r in cur.fetchall()}
-        payload=_payload(old['title'],{'version':old['version'],'description':old['description'],'manifest':old['manifest'],'files':files})
-        cur.execute('''insert into platforma_skill_workflows
-            (skill_id,author_subject,author_label,stage,candidate_revision,published_revision)
-            values (%s,%s,%s,'published',1,1) returning *''',(skill_id,old['author_subject'],old['author_label']))
-        row=cur.fetchone();_insert_snapshot(cur,skill_id,1,payload,actor);_event(cur,row,actor,'legacy_adopted')
+        return _adopt_locked(cur,actor,skill_id,expected_revision)
+
+
+def _adopt_locked(cur,actor,skill_id,expected_revision):
+    cur.execute('select * from platforma_skill_workflows where skill_id=%s',(skill_id,))
+    if cur.fetchone():
+        row=_workflow(cur,actor,skill_id)
+        return row
+    cur.execute("select * from platforma_shared_skills where skill_id=%s and origin='uploaded'",(skill_id,))
+    old=cur.fetchone()
+    if old is None:raise ValueError('Загруженный навык не найден.')
+    if not onboarding.is_owner(actor) and old['author_subject']!=actor.subject:raise PermissionError('Not the author')
+    if type(expected_revision) is not int or expected_revision!=old['revision']:raise ValueError('Обновите карточку навыка.')
+    cur.execute('select path,content,sha256 from platforma_shared_skill_files where skill_id=%s',(skill_id,))
+    files={r['path']:bytes(r['content']) for r in cur.fetchall()}
+    payload=_payload(old['title'],{'version':old['version'],'description':old['description'],'manifest':old['manifest'],'files':files})
+    cur.execute('''insert into platforma_skill_workflows
+        (skill_id,author_subject,author_label,stage,candidate_revision,published_revision)
+        values (%s,%s,%s,'published',1,1) returning *''',(skill_id,old['author_subject'],old['author_label']))
+    row=cur.fetchone();_insert_snapshot(cur,skill_id,1,payload,actor);_event(cur,row,actor,'legacy_adopted')
     return row
 
 
@@ -196,49 +204,54 @@ def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=Fals
     if action not in {'submit','request_changes','publish','archive','restore'}:raise ValueError('Неизвестное действие.')
     _authorize(actor,owner=action!='submit')
     with library._db() as conn,conn.cursor() as cur:
-        library._lock(cur);row=_workflow(cur,actor,skill_id,expected_revision)
-        if action=='submit':
-            if row['stage']!='draft':raise ValueError('Отправить на проверку можно только черновик.')
-            row=_advance(cur,row,'review');event='submitted'
-        elif action=='request_changes':
-            if row['stage']!='review':raise ValueError('Навык не находится на проверке.')
-            row=_advance(cur,row,'draft');event='changes_requested'
-        elif action=='publish':
-            if row['stage']!='review' or review_ack is not True:
-                raise ValueError('Для публикации владелец должен проверить версию и подтвердить её.')
-            payload=_snapshot(cur,skill_id,row['candidate_revision'])
-            _check_title(cur,payload['title'],skill_id,bundled)
-            if row['published_revision'] is not None:
-                previous=_snapshot(cur,skill_id,row['published_revision'])
-                if previous['version']==payload['version'] and previous['fingerprint']!=payload['fingerprint']:
-                    raise ValueError('Для изменённого материала укажите новую версию, например 1.0.1.')
-            cur.execute('select * from platforma_shared_skills where skill_id=%s',(skill_id,))
-            current=cur.fetchone()
-            if current and current['origin']!='uploaded':raise ValueError('Встроенные навыки здесь не обновляются.')
-            base_revision=current['revision']+1 if current else 1
-            cur.execute('''insert into platforma_shared_skills
-                (skill_id,origin,title,title_key,description,version,author_subject,author_label,manifest,fingerprint,revision)
-                values (%s,'uploaded',%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
-                on conflict(skill_id) do update set title=excluded.title,title_key=excluded.title_key,
-                description=excluded.description,version=excluded.version,manifest=excluded.manifest,
-                fingerprint=excluded.fingerprint,revision=excluded.revision,updated_at=now()''',
-                (skill_id,payload['title'],payload['title_key'],payload['description'],payload['version'],
-                 row['author_subject'],row['author_label'],json.dumps(payload['manifest']),payload['fingerprint'],base_revision))
-            cur.execute('delete from platforma_shared_skill_files where skill_id=%s',(skill_id,))
-            for path,text in payload['files'].items():
-                cur.execute('insert into platforma_shared_skill_files(skill_id,path,content,sha256) values (%s,%s,%s,%s)',
-                    (skill_id,path,text.encode('utf-8'),payload['manifest'][path]['sha256']))
-            row=_advance(cur,row,'published',published=row['candidate_revision']);event='published'
-        elif action=='archive':
-            if row['stage']=='archived':raise ValueError('Навык уже в архиве.')
-            row=_advance(cur,row,'archived');event='archived'
-        else:
-            if row['stage']!='archived':raise ValueError('Навык не находится в архиве.')
-            # A newer candidate still needs review after restoration. Only the
-            # last published snapshot becomes public again, never the draft.
-            stage='published' if row['published_revision']==row['candidate_revision'] else 'draft'
-            row=_advance(cur,row,stage);event='restored'
-        _event(cur,row,actor,event)
+        library._lock(cur)
+        return _transition_locked(cur,actor,skill_id,expected_revision,action,bundled,review_ack)
+
+
+def _transition_locked(cur,actor,skill_id,expected_revision,action,bundled,review_ack):
+    row=_workflow(cur,actor,skill_id,expected_revision)
+    if action=='submit':
+        if row['stage']!='draft':raise ValueError('Отправить на проверку можно только черновик.')
+        row=_advance(cur,row,'review');event='submitted'
+    elif action=='request_changes':
+        if row['stage']!='review':raise ValueError('Навык не находится на проверке.')
+        row=_advance(cur,row,'draft');event='changes_requested'
+    elif action=='publish':
+        if row['stage']!='review' or review_ack is not True:
+            raise ValueError('Для публикации владелец должен проверить версию и подтвердить её.')
+        payload=_snapshot(cur,skill_id,row['candidate_revision'])
+        _check_title(cur,payload['title'],skill_id,bundled)
+        if row['published_revision'] is not None:
+            previous=_snapshot(cur,skill_id,row['published_revision'])
+            if previous['version']==payload['version'] and previous['fingerprint']!=payload['fingerprint']:
+                raise ValueError('Для изменённого материала укажите новую версию, например 1.0.1.')
+        cur.execute('select * from platforma_shared_skills where skill_id=%s',(skill_id,))
+        current=cur.fetchone()
+        if current and current['origin']!='uploaded':raise ValueError('Встроенные навыки здесь не обновляются.')
+        base_revision=current['revision']+1 if current else 1
+        cur.execute('''insert into platforma_shared_skills
+            (skill_id,origin,title,title_key,description,version,author_subject,author_label,manifest,fingerprint,revision)
+            values (%s,'uploaded',%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
+            on conflict(skill_id) do update set title=excluded.title,title_key=excluded.title_key,
+            description=excluded.description,version=excluded.version,manifest=excluded.manifest,
+            fingerprint=excluded.fingerprint,revision=excluded.revision,updated_at=now()''',
+            (skill_id,payload['title'],payload['title_key'],payload['description'],payload['version'],
+             row['author_subject'],row['author_label'],json.dumps(payload['manifest']),payload['fingerprint'],base_revision))
+        cur.execute('delete from platforma_shared_skill_files where skill_id=%s',(skill_id,))
+        for path,text in payload['files'].items():
+            cur.execute('insert into platforma_shared_skill_files(skill_id,path,content,sha256) values (%s,%s,%s,%s)',
+                (skill_id,path,text.encode('utf-8'),payload['manifest'][path]['sha256']))
+        row=_advance(cur,row,'published',published=row['candidate_revision']);event='published'
+    elif action=='archive':
+        if row['stage']=='archived':raise ValueError('Навык уже в архиве.')
+        row=_advance(cur,row,'archived');event='archived'
+    else:
+        if row['stage']!='archived':raise ValueError('Навык не находится в архиве.')
+        # A newer candidate still needs review after restoration. Only the
+        # last published snapshot becomes public again, never the draft.
+        stage='published' if row['published_revision']==row['candidate_revision'] else 'draft'
+        row=_advance(cur,row,stage);event='restored'
+    _event(cur,row,actor,event)
     return row
 
 
@@ -289,6 +302,8 @@ def detail(actor,skill_id,version_revision=None):
         baseline=published if published is not None and published<revision else max(earlier,default=None)
         comparison_base=_snapshot(cur,skill_id,baseline) if baseline is not None else None
         comparison_kind=('published' if baseline==published else 'previous_saved') if baseline is not None else None
+        cur.execute('select source_id,source_version from platforma_skill_forks where skill_id=%s',(skill_id,))
+        source=cur.fetchone()
         cur.execute('select revision,action,created_at from platforma_skill_workflow_events where skill_id=%s order by id desc limit 100',(skill_id,))
-        return {'workflow':row,'payload':payload,'versions':versions,'events':cur.fetchall(),
+        return {'workflow':row,'payload':payload,'versions':versions,'events':cur.fetchall(),'source':source,
                 'comparison_base':comparison_base,'comparison_kind':comparison_kind}

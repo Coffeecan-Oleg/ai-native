@@ -21,11 +21,15 @@ def _catalog():
     return catalog
 
 
-def list_skills(actor=None):
+def list_skills(actor=None, *, include_editions=False):
     data = _catalog()
     rows = [{k: row[k] for k in ('name', 'title', 'version', 'description')}
             | {'files': row['files']} for row in data['skills']]
     from gateway_mcp.services import skill_library
+    from gateway_mcp.services import skill_editions, skill_lifecycle
+    from gateway_mcp.services.storage_core import postgres_enabled
+    if (actor is not None or include_editions) and skill_lifecycle.enabled() and postgres_enabled():
+        rows = skill_editions.published(rows)
     if skill_library.enabled() and actor is not None:
         rows = skill_library.catalogue(actor, rows)
     return {'ok': True, 'pack': data['pack'], 'version': data['version'],
@@ -66,10 +70,10 @@ def search_skills(actor, query, limit):
     return {'ok': True, 'count': len(hits), 'skills': hits}
 
 
-def read_skill(skill, path='SKILL.md', offset=0, limit=16384, *, actor=None):
+def read_skill(skill, path='SKILL.md', offset=0, limit=16384, *, actor=None, include_editions=False):
     catalog = _catalog()
     from gateway_mcp.services import skill_library
-    rows = list_skills(actor)['skills']
+    rows = list_skills(actor, include_editions=include_editions)['skills']
     row = next((s for s in rows if s['name'] == skill), None)
     if row is None and isinstance(skill, str):
         candidates = [s for s in rows if skill_library.title_key(s['title']) == skill_library.title_key(skill)]
@@ -80,6 +84,11 @@ def read_skill(skill, path='SKILL.md', offset=0, limit=16384, *, actor=None):
     skill = row['name']
     if row.get('origin') == 'uploaded':
         return skill_library.read_resource(actor, row, path, offset, limit) | _version(row,catalog['pack'])
+    return _read_bundle(row, catalog['pack'], path, offset, limit)
+
+
+def _read_bundle(row, pack, path, offset=0, limit=16384):
+    skill = row['name']
     if not isinstance(path, str) or not path or '\\' in path or ':' in path:
         raise PermissionError('Resource path is not allowed')
     relative = PurePosixPath(path)
@@ -87,20 +96,35 @@ def read_skill(skill, path='SKILL.md', offset=0, limit=16384, *, actor=None):
         raise PermissionError('Resource path is not allowed')
     if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 24576:
         raise ValueError('Invalid chunk bounds')
+    if path == 'SKILL.md' and row.get('reviewed'):
+        from gateway_mcp.services import skill_editions
+        if offset:
+            raise ValueError('Text resources must be read in full')
+        spec = row['files'][path]
+        return {'ok': True, 'skill': skill, 'path': path, 'total_bytes': spec['bytes'],
+                'sha256': spec['sha256'], 'read_only': True, 'encoding': 'utf-8',
+                'content': skill_editions.read_main(row), 'next_offset': None,
+                'reviewed': True, 'trust': row['trust']} | _version(row, pack)
     base = (ROOT / row['name']).resolve()
     target = base.joinpath(*relative.parts)
     if target.is_symlink() or not target.resolve().is_relative_to(base):
         raise PermissionError('Resource path is not allowed')
     spec = row['files'][path]
-    if not 0 <= spec['bytes'] <= 1024 * 1024 or target.stat().st_size != spec['bytes']:
+    if not 0 <= target.stat().st_size <= spec['bytes'] <= 1024 * 1024:
         raise ValueError('Corporate resource size mismatch')
     blob = target.read_bytes()
+    # Git normalizes text in two design templates. Restore only the exact
+    # bytes pinned by the catalogue, never accept a normalized hash instead.
+    if len(blob) != spec['bytes'] and target.suffix in {'.css', '.html'} and b'\r' not in blob:
+        blob = blob.replace(b'\n', b'\r\n')
+    if len(blob) != spec['bytes']:
+        raise ValueError('Corporate resource size mismatch')
     if hashlib.sha256(blob).hexdigest() != spec['sha256']:
         raise ValueError('Corporate resource hash mismatch')
     if offset > len(blob):
         raise ValueError('Offset exceeds resource length')
     result = {'ok': True, 'skill': skill, 'path': path, 'total_bytes': len(blob),
-              'sha256': spec['sha256'], 'read_only': True} | _version(row,catalog['pack'])
+              'sha256': spec['sha256'], 'read_only': True} | _version(row,pack)
     if target.suffix in {'.md', '.yaml', '.css', '.html', '.js', '.py', '.svg'} or path == 'LICENSE':
         if offset or len(blob) > 131072:
             raise ValueError('Text resources must be read in full and within 128 KiB')
