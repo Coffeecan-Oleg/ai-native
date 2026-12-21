@@ -166,6 +166,34 @@ class HelpHttp(unittest.IsolatedAsyncioTestCase):
             self.assertIn(frame.embed.PORTAL_ORIGIN,r.headers["content-security-policy"])
         self.model.assert_not_awaited()
 
+    async def test_download_package_is_personal_and_pinned(self):
+        import hashlib, html
+        sk = platforma_skills
+        row = next(item for item in sk.corporate_skills.list_skills()['skills']
+                   if item['name'] == 'datasheet-ru-localizer')
+        row.update(origin='bundled', author='Встроенный навык', revision=0, can_rename=False, is_author=False)
+        with patch.object(sk.skill_library, 'catalogue', return_value=[row]), patch.object(sk,'audit_event') as event:
+            async with frame.FrameHttpTests.client(self) as client:
+                client.cookies.set(frame.embed.COOKIE,self.token)
+                page = await client.get('/platforma/skills/view?id='+row['name'])
+                self.assertEqual(page.status_code, 200)
+                self.assertIn('Скачать ZIP',page.text)
+                self.assertIn('осциллограмм',page.text)
+                self.assertIn("connect-src 'self'",page.headers['content-security-policy'])
+                url = html.unescape(re.search(r'id="ak-zip"[^>]+href="([^"]+)"',page.text)[1])
+                z = await client.get(url, headers={'Sec-Fetch-Site':'same-origin'})
+                self.assertEqual(z.status_code,200)
+                self.assertEqual(z.headers['content-type'],'application/zip')
+                self.assertIn('no-store',z.headers['cache-control'])
+                self.assertEqual(z.headers['x-package-sha256'],hashlib.sha256(z.content).hexdigest())
+                self.assertEqual(z.content, sk.skill_packages.archive(row))
+                for target, headers in [(url+'&pin=duplicate',{}), (url,{'Sec-Fetch-Site':'cross-site'}),
+                                        (url, {'Authorization':'Bearer irrelevant'}), (url+'a',{})]:
+                    self.assertEqual((await client.get(target,headers=headers)).status_code,403)
+                client.cookies.clear()
+                self.assertEqual((await client.get(url)).status_code,403)
+                self.assertEqual(event.call_count,1)
+
     async def test_catalogue_and_upload_frame(self):
         with patch.object(platforma_skills.skill_library,"catalogue",return_value=[]), \
                 patch.object(platforma_skills,"_bundled",return_value=[]):

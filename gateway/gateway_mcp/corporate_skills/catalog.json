@@ -11,8 +11,8 @@
       "description": "Фирменный стиль Акметрон для страниц, интерфейсов и HTML: логотип, синий акцент, Montserrat и Inter. Применять к явно выбранному корпоративному оформлению.",
       "files": {
         "assets/akmetron.css": {
-          "sha256": "b2a71c09a688cb44399b6fb647b25ae50e9fb0366bcaab9266e6052e9494e3dd",
-          "bytes": 11581
+          "sha256": "d6fc8fec1ba9e2ae2daa6c11111788bf66e100f23d5f42ede75c422f196ab2d3",
+          "bytes": 11297
         },
         "assets/fonts/inter-cyr-400.woff2": {
           "sha256": "f0bb586459ce8f09b238285040f17e3e9e9538b2c5a7aae0775194e33c36c3c3",
@@ -87,8 +87,8 @@
           "bytes": 541
         },
         "assets/starter.html": {
-          "sha256": "9cffe3fd5a1c044c3f481f7c6d808a97fe43841b94ce2a45c0b6437895f47bf8",
-          "bytes": 2745
+          "sha256": "7f0661cb68eeb306a6bf78e198ac5b4947a0950e2e976a1832321587d79f5297",
+          "bytes": 2681
         },
         "LICENSE": {
           "sha256": "8e0dd3c0b66467e5e93d73ecc53207fb2d6764f063006ea3dfc78cddbbe5c3bc",
@@ -119,20 +119,20 @@
     {
       "name": "datasheet-ru-localizer",
       "title": "Технические даташиты на русском",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "Перевод технических даташитов на русский с сохранением таблиц, единиц и структуры; фирменный PDF Акметрон из предоставленного источника и реального фото прибора.",
       "files": {
         "assets/content.template.js": {
-          "sha256": "bd839549786f59c87e9586ab03fc97cd33fea28d564821ec2129db4302f61998",
-          "bytes": 4762
+          "sha256": "d98091589edd1982c01b1c905c0265cd0ba54d60da27676095b3e1f61236f3da",
+          "bytes": 5013
         },
         "assets/content_fswx.js": {
           "sha256": "593865a81533814a0c10b636481b434b7b9f2520814d403e651f5fe990342d81",
           "bytes": 93071
         },
         "assets/datasheet.css": {
-          "sha256": "d2deb1365651878ab9d20e72acefd8a71440c34dde08639bb171072c889c0c36",
-          "bytes": 27454
+          "sha256": "32c3600a972c9002793613141d30813cc68b4906abc13a48b13e9ae434b8b301",
+          "bytes": 27826
         },
         "assets/fonts/inter-cyr-400.woff2": {
           "sha256": "f0bb586459ce8f09b238285040f17e3e9e9538b2c5a7aae0775194e33c36c3c3",
@@ -211,12 +211,12 @@
           "bytes": 541
         },
         "assets/render_pdf.py": {
-          "sha256": "7b15a755ba89c227f82073214354cf0deb0007b6ed011659ec150519de5e9d0b",
-          "bytes": 3883
+          "sha256": "793aedd96f86eac581f80363057dc47a1bf9fb007ce1b82af1d002b535e0afe3",
+          "bytes": 10263
         },
         "assets/renderer.js": {
-          "sha256": "945d619efca469386b8330ac7a277a059c130cc90ce8b87b2c04ef8e052bde2c",
-          "bytes": 11263
+          "sha256": "7a1b09d667574e17320e0666ff2b902983618c512215234f91aa949aa8512102",
+          "bytes": 12200
         },
         "LICENSE": {
           "sha256": "8e0dd3c0b66467e5e93d73ecc53207fb2d6764f063006ea3dfc78cddbbe5c3bc",
@@ -231,12 +231,16 @@
           "bytes": 7701
         },
         "SKILL.md": {
-          "sha256": "89a0a210b62f2ce8945df76d422e25e66c920c44341b3142875a741e8377cd03",
-          "bytes": 12807
+          "sha256": "379ed20da69c6834be4d8bcb21be59044369f4e061fe9819c03d93ed9930b9cf",
+          "bytes": 10554
         },
         "skill.yaml": {
-          "sha256": "ddd6482581a2391d3f6decfad1ed5e358071f9c242db8c437793298274622377",
+          "sha256": "ca73abc7b3b7c46c101c41ffbc1416ba9143774ed6ad9e041bfb4ca47c775675",
           "bytes": 669
+        },
+        "skill-package.json": {
+          "sha256": "e900e418ddabff0d6495e1002ec835c43a9cf27af510523f91e6debb39940192",
+          "bytes": 1007
         }
       }
     },

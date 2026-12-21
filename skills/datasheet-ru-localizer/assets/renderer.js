@@ -17,7 +17,27 @@
     nt: { cls: "qual-ntrc", txt: "н. трасс." },
   };
 
-  const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+  const el = (tag, cls, html) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (html != null) {
+      if (window.__AKM_TEXT__) n.textContent = html;
+      else n.innerHTML = html;
+    }
+    return n;
+  };
+  function figure(data) {
+    const box = el("figure", "ds-figure");
+    const image = el("img");
+    const url = window.__AKM_FIGURES__?.[data.src];
+    if (!url) throw Error("Нет файла иллюстрации");
+    image.src = url;
+    image.alt = data.alt || data.caption;
+    const caption = el("figcaption");
+    caption.textContent = data.caption;
+    box.append(image, caption);
+    return box;
+  }
   const cell = (tag, cls, html, colspan) => { const c = el(tag, cls, html); if (colspan) c.setAttribute("colspan", String(colspan)); return c; };
 
   // chrome
@@ -74,6 +94,7 @@
     const tablePage = (p.blocks||[]).some(x => x.group!=null || x.h2!=null || x.matrix);
     const newRun = () => { run++; bar = null; grp = null; };
     (p.blocks||[]).forEach((b) => {
+      if (b.figure) { newRun(); units.push({ type:"block", node:()=>figure(b.figure) }); return; }
       if (b.note)   { newRun(); units.push({ type:"block", node:()=>noteEl(b.note) }); return; }
       if (b.matrix) {
         const m = b.matrix; newRun(); const rid = run;
@@ -182,7 +203,9 @@
     p.highlights.forEach((h)=>hl.appendChild(el("div","l",h.l)));
     body.appendChild(hl);
     const attrib = el("div","ds-attrib");
-    attrib.appendChild(el("div", null, "<b>" + p.manufacturer + "</b><br>" + p.supplier));
+    const attribution = el("div");
+    attribution.append(el("b", null, p.manufacturer), el("br"), el("span", null, p.supplier));
+    attrib.appendChild(attribution);
     attrib.appendChild(el("div", null, brand.copyright));
     body.appendChild(attrib); page.appendChild(body);
     stack.appendChild(page); sheets.push(page);
@@ -197,6 +220,14 @@
     sheets.forEach((pg, i) => { const no = pg.querySelector(".ds-pageno"); if (no) no.textContent = String(i+1).padStart(2,"0") + " / " + String(total).padStart(2,"0"); });
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
-  else mount();
+  async function ready() {
+    try {
+      await Promise.all([...document.fonts].map(font => font.load()));
+      await document.fonts.ready;
+      mount();
+      window.__AKM_READY__ = true;
+    } catch (error) { window.__AKM_ERROR__ = error.message; }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
+  else ready();
 })();

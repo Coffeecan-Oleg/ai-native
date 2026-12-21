@@ -1,0 +1,33 @@
+{
+  "required_files": [
+    "LICENSE",
+    "NOTICE.md",
+    "SKILL.md",
+    "assets/content.template.js",
+    "assets/content_fswx.js",
+    "assets/datasheet.css",
+    "assets/fonts/inter-cyr-400.woff2",
+    "assets/fonts/inter-cyr-500.woff2",
+    "assets/fonts/inter-cyr-600.woff2",
+    "assets/fonts/inter-cyr-700.woff2",
+    "assets/fonts/inter-latin-400.woff2",
+    "assets/fonts/inter-latin-500.woff2",
+    "assets/fonts/inter-latin-600.woff2",
+    "assets/fonts/inter-latin-700.woff2",
+    "assets/fonts/mont-cyr-600.woff2",
+    "assets/fonts/mont-cyr-700.woff2",
+    "assets/fonts/mont-cyr-800.woff2",
+    "assets/fonts/mont-cyr-900.woff2",
+    "assets/fonts/mont-latin-600.woff2",
+    "assets/fonts/mont-latin-700.woff2",
+    "assets/fonts/mont-latin-800.woff2",
+    "assets/fonts/mont-latin-900.woff2",
+    "assets/logo-mark.png",
+    "assets/photoslot.js",
+    "assets/puzzle-pattern.svg",
+    "assets/render_pdf.py",
+    "assets/renderer.js",
+    "references/glossary.md",
+    "skill.yaml"
+  ]
+}

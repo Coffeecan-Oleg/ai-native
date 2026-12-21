@@ -207,6 +207,8 @@ def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=Fals
             if row['stage']!='review' or review_ack is not True:
                 raise ValueError('Для публикации владелец должен проверить версию и подтвердить её.')
             payload=_snapshot(cur,skill_id,row['candidate_revision'])
+            from gateway_mcp.services.skill_packages import validate_files
+            validate_files(payload['files'])
             _check_title(cur,payload['title'],skill_id,bundled)
             if row['published_revision'] is not None:
                 previous=_snapshot(cur,skill_id,row['published_revision'])
@@ -236,6 +238,9 @@ def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=Fals
             if row['stage']!='archived':raise ValueError('Навык не находится в архиве.')
             # A newer candidate still needs review after restoration. Only the
             # last published snapshot becomes public again, never the draft.
+            if row['published_revision'] is not None:
+                from gateway_mcp.services.skill_packages import validate_files
+                validate_files(_snapshot(cur,skill_id,row['published_revision'])['files'])
             stage='published' if row['published_revision']==row['candidate_revision'] else 'draft'
             row=_advance(cur,row,stage);event='restored'
         _event(cur,row,actor,event)

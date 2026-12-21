@@ -251,6 +251,8 @@ def upload(actor, *, title, filename, content, upload_key, bundled):
     except (ValueError, TypeError, AttributeError):
         raise ValueError('Обнови страницу перед загрузкой.') from None
     parsed = parse_upload(filename, content)
+    from gateway_mcp.services.skill_packages import validate_files
+    validate_files(parsed['files'])
     fingerprint = hashlib.sha256((title + '\n' + parsed['fingerprint']).encode()).hexdigest()
     skill_id = 'shared-' + uuid4().hex
     with _db() as conn, conn.cursor() as cur:
