@@ -82,6 +82,15 @@ class TaskTests(unittest.TestCase):
         with patch.dict(os.environ, {'GATEWAY_CORPORATE_SKILLS_ENABLED':'false'}):
             self.assertNotIn('employee-task', employee_tasks.overview(self.actor))
 
+    def test_shared_skill_prompt_names_the_connector_only_when_configured(self):
+        for path in ('', 'fixture'):
+            with patch.dict(os.environ, {'GATEWAY_COMPANY_MCP_POLICY_FILE':path}):
+                prompt = employee_tasks.prompt_fields(ROWS[0])['prompt']
+                self.assertEqual('Акметрон — общие навыки' in prompt, bool(path))
+                self.assertEqual('company_skill_read' in prompt, bool(path))
+                self.assertIn(ROWS[0]['name'], prompt)
+                self.assertNotIn('gateway_access_profile', prompt)
+
     def test_catalogue_result_handoff_and_missing(self):
         for query, expected in [('Собери договорённости после встречи', 'meeting-protocol'),
                                 ('Закажи пиццу', 'Совпадений пока нет')]:

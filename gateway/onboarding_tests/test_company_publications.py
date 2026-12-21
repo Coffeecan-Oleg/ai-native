@@ -92,7 +92,19 @@ class SharedPublicationTests(LifecycleFixture):
                 })
                 data = json.loads(r.json()["result"]["content"][0]["text"])
                 self.assertEqual(data["instruction"], CONTENT.decode())
+                r = client.post("/company/mcp", headers=headers, json={
+                    "jsonrpc":"2.0", "id":2, "method":"tools/call",
+                    "params":{"name":"company_connection_check", "arguments":{}},
+                })
+                check = json.loads(r.json()["result"]["content"][0]["text"])
+                self.assertEqual(check["skill_count"], len(self.visible()))
+                self.assertGreater(check["skill_count"], 0)
         with _connect() as conn:
+            row = conn.execute("""select actor_subject,tool,status from audit_events
+                where event='company_connector_call' and system='company-mcp'
+                and payload->'arguments'->>'gateway_request_id'=%s""", (check["gateway_request_id"],)).fetchone()
+            self.assertEqual(row["actor_subject"], "service:company-mcp:" + receipt["issued"])
+            self.assertEqual((row["tool"], row["status"]), ("company_connection_check", "ok"))
             row = conn.execute("""select actor_subject,tool,payload from audit_events
                 where event='company_connector_call' and system='company-mcp'
                 and payload->'arguments'->>'gateway_request_id'=%s""", (data["gateway_request_id"],)).fetchone()

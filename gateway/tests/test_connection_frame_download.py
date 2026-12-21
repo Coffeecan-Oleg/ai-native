@@ -68,6 +68,20 @@ class ConnectionFrameDownloadTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('frame-ancestors '+frame.embed.PORTAL_ORIGIN,response.headers['content-security-policy'])
         self.read.assert_not_called()
 
+    async def test_shared_check_in_signed_frame_keeps_personal_download_separate(self):
+        with patch.dict(os.environ, {"GATEWAY_COMPANY_MCP_POLICY_FILE":"fixture"}):
+            async with self.client() as client:
+                client.cookies.set(frame.embed.COOKIE,self.token)
+                shared = await client.get(routes.PATH)
+                personal = await client.get(routes.PERSONAL)
+        self.assertEqual((shared.status_code,personal.status_code),(200,200))
+        self.assertIn("company_connection_check", shared.text)
+        self.assertNotIn("diagnostic_id", shared.text)
+        self.assertIn("gateway_access_profile", personal.text)
+        self.assertIn('data-report-url="'+routes.REPORT_PATH,personal.text)
+        self.assertIn('frame-ancestors '+frame.embed.PORTAL_ORIGIN,shared.headers['content-security-policy'])
+        self.read.assert_not_called()
+
     async def test_public_script_is_exact_static_asset_not_a_proxy_or_session(self):
         async with self.client() as client:
             response = await client.get(routes.CLIENT_PATH+'?url=https://foreign.invalid')

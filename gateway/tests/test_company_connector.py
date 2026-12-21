@@ -70,11 +70,62 @@ class CompanyTest(unittest.TestCase):
         r = self.post()
         self.assertEqual(r.headers["cache-control"], "no-store")
         tools = r.json()["result"]["tools"]
-        self.assertEqual({t["name"] for t in tools}, {"company_guide", "company_skill_read", "company_skill_list"})
+        self.assertEqual({t["name"] for t in tools}, {"company_guide", "company_skill_read",
+                                                      "company_skill_list", "company_connection_check"})
+        check = next(t for t in tools if t["name"] == "company_connection_check")
+        self.assertEqual(check["inputSchema"]["properties"], {})
+        self.assertIn("Акметрон — общие навыки", check["description"])
         for tool in tools:
             self.assertTrue(tool["annotations"]["readOnlyHint"])
             self.assertFalse(tool["annotations"]["destructiveHint"])
             self.assertNotIn("ctx", tool["inputSchema"]["properties"])
+
+    def test_check_uses_live_projection_and_only_returns_anonymous_receipt(self):
+        self.headers["X-User-Id"] = "999999"
+        count = self.tool("company_skill_list")["count"]
+        first = self.tool("company_connection_check")
+        self.assertEqual(set(first), {"status", "skill_count", "message", "gateway_request_id"})
+        self.assertEqual((first["status"], first["skill_count"]), ("ok", count))
+        self.assertEqual(self.events[-1]["arguments"], {"gateway_request_id": first["gateway_request_id"]})
+        self.assertEqual(self.events[-1]["actor"]["subject"], "service:company-mcp:" + self.key)
+        self.policy = keys.load(self.path)
+        self.policy["exclude"] = ["meeting-protocol"]
+        self.save()
+        second = self.tool("company_connection_check")
+        self.assertEqual(second["skill_count"], count - 1)
+        self.assertNotEqual(second["gateway_request_id"], first["gateway_request_id"])
+        self.policy["bundled"] = False
+        self.save()
+        empty = self.tool("company_connection_check")
+        self.assertEqual((empty["status"], empty["skill_count"]), ("empty", 0))
+
+    def test_check_cannot_succeed_on_catalogue_or_audit_failure(self):
+        for target, method in ((library, "catalogue"), (connector, "_record")):
+            with patch.object(target, method, side_effect=RuntimeError("INTERNAL")):
+                r = self.post("tools/call", {"name":"company_connection_check", "arguments":{}})
+                self.assertTrue(r.json()["result"]["isError"])
+                self.assertNotIn("INTERNAL", r.text)
+                self.assertNotIn("skill_count", r.text)
+
+    def test_large_requested_limit_preserves_overview_and_caps_search(self):
+        rows = [dict(name=f"test-{n}", title=f"Протокол {n}", description="") for n in range(63)]
+        with patch.object(library, "_rows", return_value=rows):
+            overview = self.tool("company_skill_list", limit=100)
+            self.assertEqual(len(overview["skills"]), 63)
+            found = self.tool("company_skill_list", query="протокол", limit=100)
+            self.assertEqual(found["count"], 63)
+            self.assertEqual(len(found["skills"]), 20)
+            self.assertEqual(len(self.tool("company_skill_list", query="протокол", limit=2)["skills"]), 2)
+
+    def test_search_retry_explains_constraints_without_echoing_input(self):
+        for args in ({"query": "PRIVATE" * 31}, {"limit": 0}):
+            r = self.post("tools/call", {"name":"company_skill_list", "arguments":args})
+            result = r.json()["result"]
+            self.assertTrue(result["isError"])
+            self.assertIn("без параметров", result["content"][0]["text"])
+            self.assertIn(self.events[-1]["arguments"]["gateway_request_id"], r.text)
+            self.assertNotIn("PRIVATE", r.text)
+            self.assertEqual(self.events[-1]["status"], "invalid")
 
     def test_real_catalogue_search_read_and_guide(self):
         skills = self.tool("company_skill_list")

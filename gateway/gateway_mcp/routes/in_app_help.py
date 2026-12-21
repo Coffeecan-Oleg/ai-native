@@ -111,7 +111,8 @@ def attach(response, actor, page, nonce=None):
     workspace = (page in {"overview", "skills", "card"} and corporate_access.enabled()
                  and b'data-ak-workspace="' in response.body)
     help_on = page in PICKS and enabled() and eligible(actor)
-    if not workspace and not help_on:
+    check_copy = page == "connection" and b'id="copy-task"' in response.body
+    if not workspace and not help_on and not check_copy:
         return response
     before, marker, after = response.body.rpartition(b"</body>")
     if not marker:
@@ -122,6 +123,10 @@ def attach(response, actor, page, nonce=None):
         panel = _markup(page, nonce, workspace).encode() if help_on else b""
     except OSError:
         panel = b""
+    if check_copy and not panel:
+        # With help enabled _markup already loads this same frame-safe handler.
+        from gateway_mcp.routes.employee_tasks import COPY_SCRIPT
+        panel = (f'<script nonce="{nonce}">' + COPY_SCRIPT + '</script>').encode()
     if workspace:
         from gateway_mcp.routes.employee_tasks import COPY_SCRIPT, WORKSPACE_SCRIPT
         script = ("" if page == "card" else COPY_SCRIPT) + WORKSPACE_SCRIPT

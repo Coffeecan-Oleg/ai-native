@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 from types import SimpleNamespace
 import unittest
@@ -114,6 +115,40 @@ class DiagnosticRouteTests(unittest.TestCase):
              patch.object(service,'read_probe',return_value=result) as read:
             response=asyncio.run(mcp.routes[routes.PATH](request))
         return response,read
+
+    @patch.dict(os.environ, {'GATEWAY_COMPANY_MCP_POLICY_FILE':'fixture'})
+    def test_shared_flow_has_no_personal_mark_or_report(self):
+        with patch.object(service, 'new_mark') as issue:
+            response,read=self.page()
+        self.assertEqual(response.status_code,200)
+        html=response.body.decode()
+        for expected in ('Акметрон — общие навыки', 'company_connection_check', 'company_skill_list',
+                         'gateway_request_id', 'id="copy-task"', 'id="task-prompt"', routes.PERSONAL):
+            self.assertIn(expected,html)
+        for forbidden in ('gateway_access_profile', 'diagnostic_id', 'data-report-url', 'diag-', 'data-connection-state'):
+            self.assertNotIn(forbidden,html)
+        self.assertEqual(html.count('window.akCopyPrompt = async'),1)
+        issue.assert_not_called()
+        read.assert_not_called()
+        self.assertEqual(self.page(current=actor(scopes=()))[0].status_code,403)
+        self.assertIn(self.page(current=None)[0].status_code,(302,303,307))
+
+    @patch.dict(os.environ, {'GATEWAY_COMPANY_MCP_POLICY_FILE':'fixture'})
+    def test_personal_flow_keeps_old_marks_and_rejects_mixed_modes(self):
+        mark=service.new_mark()
+        for query in ('mode=personal', 'check='+mark):
+            response,read=self.page(query)
+            self.assertEqual(response.status_code,200)
+            html=response.body.decode()
+            self.assertIn('gateway_access_profile',html)
+            self.assertIn(routes.PERSONAL,html)
+            self.assertIn('data-report-url',html)
+            self.assertNotIn('company_connection_check',html)
+            self.assertEqual(read.called,query.startswith('check='))
+        for query in ('mode=personal&check='+mark,'mode=personal&mode=personal','mode=unknown'):
+            response,read=self.page(query)
+            self.assertEqual(response.status_code,400)
+            read.assert_not_called()
 
     def test_first_page_cannot_claim_mcp_works(self):
         response,read=self.page()

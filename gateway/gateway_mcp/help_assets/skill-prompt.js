@@ -52,8 +52,13 @@
     button.addEventListener('click', async () => {
         if (copying) return;
         copying = true;
+        const preview = document.getElementById('connection-preview');
+        const reveal = preview && !preview.open;
         try {
-            await window.akCopyPrompt(prompt, button, status);
+            // Framed copy requires a visible selection during the click.
+            if (reveal) preview.open = true;
+            const copied = await window.akCopyPrompt(prompt, button, status);
+            if (copied && reveal) preview.open = false;
         } finally {
             copying = false;
         }
