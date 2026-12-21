@@ -61,6 +61,95 @@ class CompanyTest(unittest.TestCase):
         self.assertFalse(result["isError"], result["content"][0]["text"][:150])
         return json.loads(result["content"][0]["text"])
 
+    def test_full_package_requires_exact_repeated_approval(self):
+        import base64, hashlib, io, zipfile
+        from gateway_mcp.services import skill_packages as pkg
+        sid = "datasheet-ru-localizer"
+        row = next(r for r in corporate_skills.list_skills()["skills"] if r["name"] == sid)
+        params = dict(skill=sid, version=row["version"])
+        def denied(**changes):
+            res = self.post("tools/call", {"name":"company_skill_package", "arguments":params | changes})
+            self.assertTrue(res.json()["result"]["isError"])
+            self.assertNotIn("base64", res.text)
+        self.assertIsNone(self.tool("company_skill_read", skill=sid)["package"]["tool"])
+        denied()
+        self.policy = keys.load(self.path)
+        self.policy["packages"] = {sid:pkg.pin(row)}
+        self.save()
+        self.assertEqual(self.tool("company_skill_read", skill=sid)["package"]["tool"], "company_skill_package")
+        denied(version="unknown")
+        denied(skill=sid + "/assets/render_pdf.py")
+        denied(offset=-1)
+        first = self.tool("company_skill_package", **params)
+        self.assertGreater(first["next_offset"], 0)
+        denied(offset=first["next_offset"])
+        denied(offset=first["next_offset"], sha256="0"*64)
+        denied(offset=1,sha256=first["sha256"])
+        cursor = dict(offset=first["next_offset"], sha256=first["sha256"])
+        self.policy["exclude"] = [sid]
+        self.save()
+        denied(**cursor)
+        self.policy["exclude"] = []
+        self.policy["packages"][sid] = "0"*64
+        self.save()
+        denied(**cursor)
+        self.policy["packages"][sid] = pkg.pin(row)
+        self.save()
+        blob = bytearray()
+        packet = first
+        while True:
+            self.assertEqual(packet["offset"], len(blob))
+            blob.extend(base64.b64decode(packet["content"], validate=True))
+            if packet["next_offset"] is None:
+                break
+            packet = self.tool("company_skill_package", **params, sha256=first["sha256"], offset=len(blob))
+        self.assertEqual(hashlib.sha256(blob).hexdigest(), first["sha256"])
+        self.assertEqual(len(blob), first["total_bytes"])
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            for name, spec in row["files"].items():
+                self.assertEqual(hashlib.sha256(archive.read(sid+"/"+name)).hexdigest(),spec["sha256"])
+        self.assertNotIn(first["content"][:60], str(self.events))
+        self.assertNotIn(self.token,str(self.events))
+
+    def test_preflight_rejects_modified_file_and_same_version_substitution(self):
+        import copy
+        from gateway_mcp.services import skill_packages as pkg
+        sid = "datasheet-ru-localizer"
+        row = next(r for r in corporate_skills.list_skills()["skills"] if r["name"]==sid)
+        policy = self.policy | {"packages":{sid:pkg.pin(row)}}
+        with patch.object(pkg,"_bundled_bytes",return_value={"SKILL.md":b"short"}):
+            check = library.read(policy,sid)["package"]
+            self.assertIsNone(check["tool"])
+            self.assertEqual(check["status"],"incomplete")
+            with self.assertRaises(ValueError):
+                pkg.chunk(policy,sid,row["version"])
+        changed = copy.deepcopy(row)
+        changed["files"]["SKILL.md"]["sha256"] = "0"*64
+        self.assertFalse(pkg.allowed(policy,changed))
+        with self.assertRaises(ValueError):
+            pkg.archive(changed)
+        with self.assertRaises(PermissionError):
+            pkg.archive(row | {"publication_state":"archived"})
+
+    def test_preflight_guards(self):
+        from gateway_mcp.services import skill_packages as pkg
+        for ref in ("[File](assets/example.md)", "`references/glossary.md`"):
+            with self.assertRaisesRegex(ValueError, "не хватает"):
+                pkg.validate_files({"SKILL.md":ref})
+        for name in ("../abc","assets/.hidden","aux.txt","a:b","assets/./x","a\\b","x ","/f","CON"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                pkg.validate_files({"SKILL.md":"a",name:"b"})
+        for bad in ({"A":"", "a":""}, {"x":"", "x/y":""}, {"skill-package.json":'{"required_files":["missing"]}'}):
+            with self.assertRaises(ValueError):
+                pkg.validate_files({"SKILL.md":"a", **bad})
+        pkg.validate_files({"SKILL.md":"[Local](assets/file.md)", "assets/file.md":"ok"})
+
+    def test_packaged_resources_and_repeated_builds(self):
+        from gateway_mcp.services import skill_packages as pkg
+        for row in corporate_skills.list_skills()["skills"]:
+            with self.subTest(name=row["name"]):
+                self.assertEqual(pkg.archive(row), pkg.archive(row))
+
     def test_wire_handshake_and_exact_tools(self):
         r = self.post("initialize", dict(protocolVersion="2025-06-18", capabilities={},
                                          clientInfo=dict(name="fixture", version="1")))
@@ -71,7 +160,7 @@ class CompanyTest(unittest.TestCase):
         self.assertEqual(r.headers["cache-control"], "no-store")
         tools = r.json()["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, {"company_guide", "company_skill_read",
-                                                      "company_skill_list", "company_connection_check"})
+                                                      "company_skill_list", "company_connection_check", "company_skill_package"})
         check = next(t for t in tools if t["name"] == "company_connection_check")
         self.assertEqual(check["inputSchema"]["properties"], {})
         self.assertIn("Акметрон — общие навыки", check["description"])

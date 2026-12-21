@@ -13,12 +13,12 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import Response
 
-from gateway_mcp.services import company_keys, company_library, observability
+from gateway_mcp.services import company_keys, company_library, observability, skill_packages
 from gateway_mcp.services.policy import GatewayActor
 
 PATH = "/company/mcp"
 SYSTEM = "company-mcp"
-TOOLS = {"company_skill_list", "company_skill_read", "company_guide", "company_connection_check"}
+TOOLS = {"company_skill_list", "company_skill_read", "company_guide", "company_connection_check", "company_skill_package"}
 MAX_BODY = 65536
 MAX_PER_MINUTE = 240
 
@@ -59,6 +59,11 @@ async def _perform(ctx, name, operation, *args):
     if status != "ok" and name == "company_connection_check":
         raise ValueError("Шлюз ответил, но проверить каталог не удалось. "
                          "Передайте администратору номер проверки " + receipt)
+    if status == "denied" and name == "company_skill_read" and args and isinstance(args[0], str) and any(c in args[0] for c in "/\\"):
+        raise ValueError("Укажи ID навыка без пути к файлу. Для вложений проверь поле package в ответе "
+                         "company_skill_read. Номер запроса " + receipt)
+    if name == "company_skill_package" and status != "ok":
+        raise ValueError("Пакет недоступен или версия изменилась. Перечитай карточку. Номер запроса " + receipt)
     if status != "ok":
         raise ValueError("Материал недоступен. ID запроса " + receipt)
     return json.dumps(result | {"gateway_request_id": receipt}, ensure_ascii=False)
@@ -97,8 +102,14 @@ def _server(origin):
 
     @server.tool(annotations=_annotations("Прочитать инструкцию навыка"))
     async def company_skill_read(ctx: Context, skill: str, offset: int = 0, version: str = "") -> str:
-        """Прочитай навык Платформы Акметрон. Передай id из company_skill_list как skill. Если есть next_offset, продолжи с ним и той же version."""
+        """Передай только ID навыка, без пути к файлу. Дочитай инструкцию по next_offset и version. До работы проверь package.needs и package.next_step. Если клиент не сохраняет ZIP, предложи кнопку «Скачать ZIP» на Платформе."""
         return await _perform(ctx, "company_skill_read", company_library.read, skill, offset, version)
+
+    @server.tool(annotations=_annotations("Получить файлы навыка Акметрона"))
+    async def company_skill_package(ctx: Context, skill: str, version: str,
+                                    offset: int = 0, sha256: str = "", bulk: bool = False) -> str:
+        """ZIP для файлового клиента. Только если package.tool разрешён. Начни с ID и version. Собери base64 по next_offset с тем же sha256. bulk=true только для программной выгрузки. Проверь размер и SHA-256. Не печатай содержимое в чате и не запускай скрипты автоматически."""
+        return await _perform(ctx, "company_skill_package", skill_packages.chunk, skill, version, offset, sha256, bulk)
 
     @server.tool(annotations=_annotations("Получить общую справку о компании"))
     async def company_guide(ctx: Context) -> str:

@@ -12,7 +12,8 @@ MAIN = "SKILL.md"
 # an older, still published version. Imported legacy rows alone do not count.
 _PUBLICATIONS = """
     SELECT s.skill_id AS name, v.title, v.version, v.description,
-           v.manifest -> 'SKILL.md' AS entry, {content} AS content
+           v.manifest -> 'SKILL.md' AS entry, {content} AS content,
+           {manifest} AS files, {package} AS published_files
     FROM platforma_shared_skills s
     JOIN platforma_skill_workflows w ON w.skill_id = s.skill_id
     JOIN platforma_skill_versions v ON v.skill_id = s.skill_id
@@ -24,10 +25,12 @@ _PUBLICATIONS = """
 """
 
 
-def publications(skill=None):
+def publications(skill=None, *, package=False):
     if not skill_library.enabled():
         return []
-    sql = _PUBLICATIONS.format(content="NULL" if skill is None else "v.files ->> 'SKILL.md'")
+    sql = _PUBLICATIONS.format(content="NULL" if skill is None else "v.files ->> 'SKILL.md'",
+                               manifest="v.manifest" if skill else "NULL",
+                               package="v.files" if skill and package else "NULL")
     with skill_library._db() as conn, conn.cursor() as cur:
         if skill is None:
             cur.execute(sql)
@@ -36,7 +39,7 @@ def publications(skill=None):
         return cur.fetchall()
 
 
-def _rows(policy, skill=None):
+def _rows(policy, skill=None, *, package=False):
     if not corporate_skills.enabled():
         raise PermissionError("disabled")
     excluded = set(policy["exclude"])
@@ -50,7 +53,7 @@ def _rows(policy, skill=None):
     if policy["owner_publications"]:
         if skill and not skill.startswith("shared-"):
             return
-        for row in publications(skill):
+        for row in publications(skill, package=package):
             if re.fullmatch(r"shared-[a-f0-9]{32}", row["name"]) and row["name"] not in excluded:
                 yield row
 
@@ -115,8 +118,14 @@ def read(policy, skill, offset=0, version=""):
     if offset >= len(content):
         raise ValueError("invalid offset")
     end = offset + 8000
-    return {"id": skill, "title": row["title"], "version": row["version"],
-            "instruction": content[offset:end], "next_offset": end if end < len(content) else None}
+    result = {"id": skill, "title": row["title"], "version": row["version"],
+              "instruction": content[offset:end], "next_offset": end if end < len(content) else None}
+    if row.get("files"):
+        from gateway_mcp.services import skill_packages
+        details = skill_packages.preflight(policy, row, content)
+        if len(row["files"]) > 1 or details["status"] != "manual":
+            result["package"] = details
+    return result
 
 
 def guide(policy):

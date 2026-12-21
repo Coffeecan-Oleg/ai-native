@@ -1,4 +1,40 @@
 (() => {
+    const zip = document.getElementById('ak-zip');
+    const report = document.getElementById('ak-zip-state');
+    if (zip && report) zip.addEventListener('click', async event => {
+        event.preventDefault();
+        if (zip.hasAttribute('aria-busy')) return;
+        zip.setAttribute('aria-busy', 'true');
+        report.textContent = 'Проверяем файлы…';
+        try {
+            const response = await fetch(zip.href, {credentials: 'same-origin', mode: 'same-origin',
+                cache: 'no-store', redirect: 'error'});
+            if (!response.ok || response.headers.get('Content-Type') !== 'application/zip') {
+                report.textContent = response.status === 403
+                    ? 'Откройте карточку заново и проверьте доступ.'
+                    : 'Не удалось подготовить ZIP. Обратитесь к владельцу навыка.';
+                return;
+            }
+            const bytes = await response.arrayBuffer();
+            const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+            const hex = Array.from(digest, n => n.toString(16).padStart(2, '0')).join('');
+            if (hex !== response.headers.get('X-Package-SHA256')) throw new Error('archive changed');
+            const save = document.createElement('a');
+            save.href = URL.createObjectURL(new Blob([bytes], {type:'application/zip'}));
+            save.download = zip.download;
+            save.textContent = 'Сохранить проверенный архив';
+            report.replaceChildren(save);
+            save.click();
+            setTimeout(() => {
+                URL.revokeObjectURL(save.href);
+                if (save.isConnected) report.textContent = 'Чтобы скачать ещё раз, нажмите «Скачать ZIP».';
+            }, 60000);
+        } catch {
+            report.textContent = 'Не удалось проверить архив. Обновите карточку и попробуйте ещё раз.';
+        } finally {
+            zip.removeAttribute('aria-busy');
+        }
+    });
     window.akCopyPrompt = async (prompt, button, status) => {
         function selectPrompt() {
             prompt.focus({preventScroll: true});

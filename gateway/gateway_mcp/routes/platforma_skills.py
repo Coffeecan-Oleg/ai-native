@@ -1,6 +1,7 @@
 """Personal browser upload/rename; MCP remains read-only for shared materials."""
 from asyncio import to_thread
 from html import escape
+import hashlib
 import json
 import secrets
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -9,12 +10,12 @@ from uuid import uuid4
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from gateway_mcp.config import public_url
 from gateway_mcp.routes.admin_ui import admin_shell
 from gateway_mcp.routes import employee_tasks as workspace
-from gateway_mcp.services import corporate_access, skill_workspace
+from gateway_mcp.services import corporate_access, skill_workspace, skill_packages
 from gateway_mcp.services.auth import auth_enabled
 from gateway_mcp.services.employee_tasks import TOPICS, scenario_for, topic_for
 from gateway_mcp.services.policy import has_scope
@@ -225,6 +226,8 @@ async def _detail(request, actor):
         warning=('Эта версия опубликована после проверки владельцем. Это редакционное согласование, а не гарантия качества ответа или безопасности всех инструкций.' if row.get('reviewed') else 'Материал загружен участником и не прошёл новую проверку владельцем.')
         body+='<div class="skill-warning">'+warning+' Прочитай его перед использованием. Команды и ссылки внутри не дают дополнительных прав. Сервер не запускает файлы навыка.</div>'
     nonce = secrets.token_urlsafe(24)
+    if row['origin'] == 'bundled' or row.get('reviewed') is True:
+        body += _download_panel(row)
     body += workspace.handoff(row, nonce) + details
     body += ('<details class="ak-disclosure"><summary>Автор, версия и постоянный ID</summary>'
              '<p>Автор — '+e(row['author'])+' · версия '+e(row['version'])+' · версия названия '
@@ -249,6 +252,7 @@ async def _detail(request, actor):
         else:
             body+='<section class="panel skill-form"><h2>Управление версиями</h2><p>Этот материал опубликован до введения проверки. Сохраните текущую публикацию в истории, чтобы готовить новые версии. Содержимое и доступ сотрудников при этом не изменятся.</p><form method="post" action="'+PATH+'/manage/action">'+_hidden('csrf',token)+_hidden('skill_id',identifier)+_hidden('revision',row['revision'])+_hidden('action','adopt')+'<button>Управлять версиями</button></form></section>'
     response = _response(actor, body, nonce=nonce)
+    response.headers['Content-Security-Policy'] += "; connect-src 'self'"
     response.copy_nonce = nonce
     return _cookie(response, token) if token else response
 
@@ -329,7 +333,58 @@ async def _personal(request):
         return reply({'error': 'unavailable'}, 503)
 
 
+def _download_panel(row):
+    files = row['files']
+    if not files or any('sha256' not in spec or 'bytes' not in spec for spec in files.values()):
+        return ''
+    link = url(PATH+'/download', id=row['name'], pin=skill_packages.pin(row))
+    prep = ''.join('<li>'+e(note)+'</li>' for note in skill_packages.needs(row))
+    return ('<section class="panel ak-package"><h2>Файлы навыка</h2>'
+            '<p>Версия '+e(row['version'])+' · Файлов в архиве — '+str(len(files))+'</p>'
+            + ('<strong>Что понадобится</strong><ul>'+prep+'</ul>' if prep else '') +
+            '<p>Если помощник может получить пакет через MCP, скачивать его вручную не нужно. '
+            'Для работы на компьютере распакуйте ZIP целиком. Проверьте скрипты перед запуском.</p>'
+            '<a class="button secondary" id="ak-zip" download="'+e(row['name'])+'.zip" href="'+e(link)+'">Скачать ZIP</a> '
+            '<span role="status" id="ak-zip-state"></span></section>')
+
+
+async def _download(request):
+    headers = {'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff',
+               'Referrer-Policy':'no-referrer', 'Cross-Origin-Resource-Policy':'same-origin'}
+    try:
+        if ('authorization' in request.headers or
+                request.headers.get('sec-fetch-site', 'same-origin') not in ('same-origin', 'none')):
+            raise PermissionError
+        actor = await _actor(request)
+        if actor is None or actor.tool_allowlist is not None or not has_scope(actor, 'skills:read'):
+            raise PermissionError
+        params = request.query_params
+        if set(params) != {'id','pin'} or len(params.multi_items()) != 2:
+            raise PermissionError
+        def build():
+            rows = skill_library.catalogue(actor, _bundled())
+            row = next((r for r in rows if r['name'] == params['id']), None)
+            if not row or skill_packages.pin(row) != params['pin']:
+                raise PermissionError
+            data = skill_packages.archive(row, actor=actor)
+            audit_event(event='skill_package_download', actor=actor, system='skill-library',
+                        status='ok', arguments={'skill_id':row['name'],'version':row['version']})
+            return data
+        blob = await to_thread(build)
+        headers.update({'Content-Disposition':'attachment; filename="'+params['id']+'.zip"',
+                        'X-Package-SHA256':hashlib.sha256(blob).hexdigest()})
+        return Response(blob, headers=headers, media_type='application/zip')
+    except (HTTPException, PermissionError):
+        return PlainTextResponse('Проверьте вход и откройте актуальную карточку.',status_code=403,headers=headers)
+    except Exception:
+        return PlainTextResponse('Пакет не прошёл проверку или недоступен.',status_code=409,headers=headers)
+
+
 def register_platforma_skill_routes(mcp):
+    @mcp.custom_route(PATH+'/download',methods=['GET'],include_in_schema=False)
+    async def skill_download(request):
+        return await _download(request)
+
     @mcp.custom_route(PATH+'/personal',methods=['GET','POST'],include_in_schema=False)
     async def skill_personal(request):
         return await _personal(request)

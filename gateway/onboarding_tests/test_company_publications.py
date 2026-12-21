@@ -20,6 +20,33 @@ class SharedPublicationTests(LifecycleFixture):
     def visible(self):
         return [s["id"] for s in library.catalogue(self.policy)["skills"]]
 
+    def test_candidate_with_missing_files_never_replaces_public_package(self):
+        from gateway_mcp.services import skill_packages as packages
+        sid = self.draft(title="Пакет для работы")["name"]
+        self.action(sid, "submit", self.reader)
+        self.action(sid, "publish")
+        row = library.publications(sid, package=True)[0]
+        self.policy["packages"] = {sid:packages.pin(row)}
+        initial = packages.chunk(self.policy, sid, row["version"])
+        from gateway_mcp.services import corporate_skills
+        import hashlib
+        personal = next(r for r in corporate_skills.list_skills(self.reader)["skills"] if r["name"]==sid)
+        self.assertEqual(hashlib.sha256(packages.archive(personal,actor=self.reader)).hexdigest(),initial["sha256"])
+        self.assertEqual(library.read(self.policy,sid)["package"]["status"],"approved")
+        skill_lifecycle.update_draft(self.reader, skill_id=sid, expected_revision=self.row(sid)["revision"],
+                                     title="Новый пакет", version="2.0", filename="SKILL.md",
+                                     content=CONTENT+b"\n[Document](assets/not-in-package.md)", bundled=self.bundled)
+        self.action(sid, "submit", self.reader)
+        with self.assertRaisesRegex(ValueError, "не хватает"):
+            self.action(sid, "publish")
+        self.assertEqual(initial, packages.chunk(self.policy, sid, row["version"]))
+        self.assertEqual(self.row(sid)["stage"], "review")
+        self.action(sid, "archive")
+        with self.assertRaises(PermissionError):
+            packages.chunk(self.policy, sid, row["version"])
+        with self.assertRaises(PermissionError):
+            packages.archive(personal,actor=self.reader)
+
     def test_only_the_owner_publication_is_exposed(self):
         sid = self.draft(title="План работы")["name"]
         self.assertNotIn(sid, self.visible())

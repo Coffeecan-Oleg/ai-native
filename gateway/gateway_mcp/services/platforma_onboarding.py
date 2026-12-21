@@ -478,7 +478,7 @@ def check_web_path(actor, path):
             return active_reader(actor.subject) is not None
         except Exception:
             return False
-    if path in {'/platforma/skills', '/platforma/skills/upload', '/platforma/skills/view', '/platforma/skills/rename'}:
+    if path in {'/platforma/skills', '/platforma/skills/upload', '/platforma/skills/view', '/platforma/skills/download', '/platforma/skills/rename'}:
         from gateway_mcp.services.skill_library import enabled as library_enabled
         try:
             return library_enabled() and active_reader(actor.subject) is not None

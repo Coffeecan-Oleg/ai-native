@@ -32,8 +32,15 @@ def load(path):
 
 def validate(data):
     fields = {"version", "tokens", "bundled", "owner_publications", "exclude", "company"}
-    if not isinstance(data, dict) or set(data) != fields or type(data["version"]) is not int or data["version"] != 1:
+    if not isinstance(data, dict) or set(data) - {"packages"} != fields or type(data["version"]) is not int or data["version"] != 1:
         raise ValueError("Unknown company policy")
+    packages = data.get("packages", {})
+    if not isinstance(packages, dict) or any(
+        not isinstance(k, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", k)
+        or not isinstance(v, str) or not re.fullmatch(r"[0-9a-f]{64}", v)
+        for k, v in packages.items()
+    ):
+        raise ValueError("Invalid package approvals")
     if any(type(data[k]) is not bool for k in ("bundled", "owner_publications")):
         raise ValueError("Explicit sharing flags required")
     if not isinstance(data["exclude"], list) or not all(

@@ -710,3 +710,7 @@ body.ds-doc {
   .ds-table .row, .ds-table .grp, .ds-table .h2bar, .ds-mtable .mrow, .ds-mtable .mhead, .ds-note, .ds-proselist li { break-inside: avoid; }
 }
 @page { size: A4; margin: 0; }
+
+.ds-figure { margin: 14px 0 18px; break-inside: avoid; border: 1px solid #d5e0ed; border-radius: 9px; overflow: hidden; }
+.ds-figure img { display: block; width: 100%; height: 306px; object-fit: contain; background: white; }
+.ds-figure figcaption { padding: 10px 15px; color: #173a68; font: 500 12px/1.5 Inter, sans-serif; background: #f0f6fc; overflow-wrap: anywhere; }
