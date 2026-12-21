@@ -11,7 +11,7 @@ import tempfile
 from client import receive
 
 # Replace only after local code review. Do not fetch this value from an MCP response.
-REVIEWED = "248b6801f7f7429a917492fb806b97b77254a01181493a225ac019b9d9191881"
+REVIEWED = "72cd36f914299bce50ae39ca38874261f3ac72d0e55282a9dd8a4e9e806464be"
 
 
 async def build(session, *, content, photo, output, python, browser):
