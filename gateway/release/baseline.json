@@ -928,9 +928,9 @@
       "size": 18020
     },
     "routes/connection_diagnostics.py": {
-      "sha256": "cf5a7f88c8278454334f2b157938e3773cd80b414c34f64585bbbd1a05b4d278",
-      "lf_sha256": "cf5a7f88c8278454334f2b157938e3773cd80b414c34f64585bbbd1a05b4d278",
-      "size": 17083
+      "sha256": "51e0f4935011ee5fc2aaa29bec3964fae4065c506512d5da8fb864e3c706fec5",
+      "lf_sha256": "51e0f4935011ee5fc2aaa29bec3964fae4065c506512d5da8fb864e3c706fec5",
+      "size": 20736
     },
     "services/connection_diagnostics.py": {
       "sha256": "c9b9fb73bd45ec4c4436984835f24bf8d78c0d76de8742d651c35e0218628eab",
@@ -1078,29 +1078,29 @@
       "size": 5950
     },
     "services/company_connector.py": {
-      "sha256": "751f65d7870b8a0df2ccceb9eff28fccd55bdba92852abfd5c0898c4278f32c6",
-      "lf_sha256": "751f65d7870b8a0df2ccceb9eff28fccd55bdba92852abfd5c0898c4278f32c6",
-      "size": 9647
+      "sha256": "12e7faa068761e083b5e7a70e773d02fdbd17b68e500c9946a860d3c2c2ed620",
+      "lf_sha256": "12e7faa068761e083b5e7a70e773d02fdbd17b68e500c9946a860d3c2c2ed620",
+      "size": 11515
     },
     "services/company_library.py": {
-      "sha256": "4a915c0f8dff420c56da38ff75a473029024cf71c64308ba9cdcfe5c5ace61b3",
-      "lf_sha256": "4a915c0f8dff420c56da38ff75a473029024cf71c64308ba9cdcfe5c5ace61b3",
-      "size": 5168
+      "sha256": "df31b9676bc984ff52a189b1c6afa401fe5ca03352989d0ce2342e604f46d213",
+      "lf_sha256": "df31b9676bc984ff52a189b1c6afa401fe5ca03352989d0ce2342e604f46d213",
+      "size": 5920
     },
     "help_assets/in-app-help.js": {
-      "sha256": "5578499fa2b902f2c9465fa4cdc2094938bbfe9e411e6f44a331ec8cb0d37638",
-      "lf_sha256": "5578499fa2b902f2c9465fa4cdc2094938bbfe9e411e6f44a331ec8cb0d37638",
-      "size": 18464
+      "sha256": "aa74f29154ca19d7a5c5145d2f0642f23039ce444c17a3b85e76f98359b961fe",
+      "lf_sha256": "aa74f29154ca19d7a5c5145d2f0642f23039ce444c17a3b85e76f98359b961fe",
+      "size": 18666
     },
     "routes/in_app_help.py": {
-      "sha256": "7170307852e08610fd481d14e6e3f2e07dcfc6dfb627198f20d692b9932b4228",
-      "lf_sha256": "7170307852e08610fd481d14e6e3f2e07dcfc6dfb627198f20d692b9932b4228",
-      "size": 9492
+      "sha256": "a61147144c2dc41beb42311a572459fe94a9e45664cc3bc24b6b4640d47e27ea",
+      "lf_sha256": "a61147144c2dc41beb42311a572459fe94a9e45664cc3bc24b6b4640d47e27ea",
+      "size": 9850
     },
     "services/help_qwen.py": {
-      "sha256": "ffafeaf3c73b31703b3efee4a18ea5b76e9aa7087fa90663c51e0f4cef3a695e",
-      "lf_sha256": "ffafeaf3c73b31703b3efee4a18ea5b76e9aa7087fa90663c51e0f4cef3a695e",
-      "size": 14644
+      "sha256": "c7a294f5804db99f883867b1da394747387fa645d44e3e5feb751ab7e127cc61",
+      "lf_sha256": "c7a294f5804db99f883867b1da394747387fa645d44e3e5feb751ab7e127cc61",
+      "size": 14981
     },
     "branding_assets/workspace.css": {
       "sha256": "443734f02da8790f2ac6942a22b194cd381017f6572686010557e89c3f01f338",
@@ -1108,9 +1108,9 @@
       "size": 21391
     },
     "routes/employee_tasks.py": {
-      "sha256": "f50a06040c4b38cda3459c5d769f75ab0a1cfe449b87868bec8ebd99314c9e7a",
-      "lf_sha256": "f50a06040c4b38cda3459c5d769f75ab0a1cfe449b87868bec8ebd99314c9e7a",
-      "size": 17292
+      "sha256": "7dc20c5124cf79937a69e45b4441bd988e78d43c146f23f9cc76a06e84a37606",
+      "lf_sha256": "7dc20c5124cf79937a69e45b4441bd988e78d43c146f23f9cc76a06e84a37606",
+      "size": 17728
     },
     "services/employee_tasks.py": {
       "sha256": "e55e2f607d77823ba3f50203898290067976a2d1031dd6f233afe9418d01286c",
@@ -1118,9 +1118,9 @@
       "size": 13116
     },
     "help_assets/skill-prompt.js": {
-      "sha256": "8b13ada244dcfbe629f9de12df922489943d4396dc25da4606bd44d078d26cae",
-      "lf_sha256": "8b13ada244dcfbe629f9de12df922489943d4396dc25da4606bd44d078d26cae",
-      "size": 2381
+      "sha256": "114c78402c614418b694f037c62662b38fb8564e473290ed29c6ad62c37716d6",
+      "lf_sha256": "114c78402c614418b694f037c62662b38fb8564e473290ed29c6ad62c37716d6",
+      "size": 2691
     },
     "branding_assets/scope.svg": {
       "sha256": "4f6f4b1ee399c87445f870fa18dd6e06d256814da533e4ac522bedf362686e21",

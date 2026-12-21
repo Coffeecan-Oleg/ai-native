@@ -2,6 +2,7 @@
 from asyncio import to_thread
 from datetime import datetime, timedelta, timezone
 from html import escape
+import os
 from pathlib import Path as FilePath
 import re
 from urllib.parse import urlencode, urlsplit
@@ -15,6 +16,14 @@ from gateway_mcp.services.policy import has_scope
 from gateway_mcp.web import login_redirect, web_actor
 
 PATH = '/platforma/connection'
+PERSONAL = PATH + '?mode=personal'
+COMPANY_PROMPT = (
+    'Проверь коннектор «Акметрон — общие навыки». Вызови company_connection_check без параметров. '
+    'Если такого инструмента нет, вызови company_skill_list без параметров. '
+    'Скажи, доступен ли каталог, сколько в нём навыков и какой номер проверки вернул сервер '
+    '(gateway_request_id). Если вызов не удался, передай ошибку. '
+    'Если обоих инструментов нет, скажи, что проверка не выполнена. Не используй другие источники.'
+)
 REPORT_PATH = PATH + '/report'
 CLIENT_PATH = PATH + '/download.js'
 REPORT_HEADERS = {'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
@@ -94,12 +103,40 @@ def _report_text(mark, result):
     return '\n'.join(lines)+'\n'
 
 
+def _company_page():
+    return (
+        '<h1>Проверить подключение</h1>'
+        '<section class="panel"><h2>Общие навыки <span style="white-space:nowrap">в Коворк/Код</span></h2>'
+        '<p>Скопируйте запрос и отправьте его в нужный чат Коворк/Код. '
+        'Входить ещё раз или вводить ключ не нужно.</p>'
+        '<p><button id="copy-task" type="button" hidden>Скопировать запрос</button> '
+        '<span id="copy-status" role="status"></span></p>'
+        '<details id="connection-preview"><summary style="cursor:pointer">Показать текст запроса</summary>'
+        '<textarea id="task-prompt" rows="6" readonly aria-label="Запрос для проверки каталога" '
+        'style="box-sizing:border-box;width:100%;font:inherit;line-height:1.5;margin-top:12px;'
+        'padding:12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-control)">'
+        +escape(COMPANY_PROMPT)+'</textarea></details>'
+        '<p><strong>Как понять, что всё работает</strong></p>'
+        '<p>В чате появится вызов «Акметрон — общие навыки». В ответе вы увидите число доступных '
+        'навыков и номер проверки. Если навыков нет, передайте этот номер администратору.</p>'
+        '<details><summary style="cursor:pointer">Чат не видит навыки или вернул ошибку</summary>'
+        '<p>Откройте «Коннекторы» и проверьте, включён ли «Акметрон — общие навыки» в столбце '
+        '«В сеансе». Повторите запрос в новом чате. Если проблема осталась, передайте администратору '
+        'время попытки, текст ошибки и номер проверки, если он есть. Не отправляйте ключи и пароли.</p></details>'
+        '</section><section class="panel"><h2>Личный доступ</h2>'
+        '<p>Для сделок, статей БЗ 2.0 и проверки ваших прав нужен личный вход. '
+        'Здесь же можно скачать отчёт о личном подключении.</p>'
+        '<a href="'+PERSONAL+'">Проверить личное подключение</a></section>')
+
+
 def _render(actor, mark, result):
     prompt = ('Через MCP Платформы вызови gateway_access_profile с параметром diagnostic_id="'+mark+'". '
               'Покажи connection_check, мои scopes и имя вызванного инструмента. '
               'Ничего не меняй в рабочих данных. Если инструмент недоступен в этом чате, '
               'прямо сообщи, что запрос на сервер не выполнялся. Не заменяй вызов предположениями.')
-    heading = '<h1>Проверить подключение</h1><p>Вход в панель подтверждён. Теперь проверим отдельный вызов из вашего ИИ-приложения.</p>'
+    heading = '<h1>Проверить личное подключение</h1>'
+    if os.getenv('GATEWAY_COMPANY_MCP_POLICY_FILE'):
+        heading += '<p>Нужны только навыки в Коворк/Код? <a href="'+PATH+'">Проверить общий каталог</a></p>'
     instructions = ('<section class="panel"><h2>1. Отправьте запрос своему ассистенту</h2>'
         '<p>Скопируйте весь текст ниже в тот чат, где хотите использовать Платформу. '
         'Нужен личный вход через корпоративный Битрикс24. Пароли и API-ключи не вводите.</p>'
@@ -128,7 +165,7 @@ def _render(actor, mark, result):
             '<details><summary>Какие инструменты разрешены этим набором прав</summary><ul>'+tools+'</ul>'
             '<p>Это серверные разрешения. Отображение инструментов в другом чате и доступ к конкретным данным проверяются отдельно.</p></details>')
     body += ('<p><a class="button" href="'+escape(refresh,quote=True)+'">Обновить результат</a> '
-             '<a href="'+PATH+'">Начать новую проверку</a></p>'
+             '<a href="'+PERSONAL+'">Начать новую проверку</a></p>'
              '<p><button type="button" id="connection-report-prepare" data-report-url="'
              +escape(download,quote=True)+'" aria-describedby="connection-report-status">Подготовить файл (.txt)</button></p>'
              '<p id="connection-report-status" role="status" aria-live="polite" aria-atomic="true">'
@@ -205,12 +242,16 @@ def register_connection_diagnostics_routes(mcp):
         if not has_scope(actor,'skills:read'):
             return PlainTextResponse('Access denied',status_code=403)
         items = list(request.query_params.multi_items())
+        if not items and os.getenv('GATEWAY_COMPANY_MCP_POLICY_FILE'):
+            return _response(actor,_company_page())
+        if items == [('mode', 'personal')]:
+            items = []
         if len(items)>1 or any(key!='check' for key,_ in items):
             return _response(actor,'<h1>Некорректная ссылка проверки</h1>',400)
         try:
             mark = service.validate_mark(items[0][1]) if items else service.new_mark()
         except ValueError:
-            return _response(actor,'<h1>Метка проверки недействительна или устарела</h1><p><a href="'+PATH+'">Начать новую проверку</a></p>',400)
+            return _response(actor,'<h1>Метка проверки недействительна или устарела</h1><p><a href="'+PERSONAL+'">Начать новую проверку</a></p>',400)
         try:
             result = await to_thread(service.read_probe,actor,mark) if items else None
         except Exception:

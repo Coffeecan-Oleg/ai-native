@@ -1,6 +1,7 @@
 """Server-rendered workspace. Never fetch a catalogue while establishing a Bitrix frame."""
 from collections import Counter
 from html import escape
+import os
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -219,6 +220,10 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
 def prompt_fields(row):
     scenario = employee_tasks.scenario_for(row)
     prefix = 'Прочитай через MCP Платформы навык «'+row['title']+'» ('+row['name']+'). '
+    if os.getenv('GATEWAY_COMPANY_MCP_POLICY_FILE'):
+        prefix += ('В Коворк/Код для общих навыков используй коннектор «Акметрон — общие навыки» '
+                   'и его инструмент company_skill_read. Если прочитать навык не удалось, '
+                   'сообщи об этом и остановись. ')
     if scenario:
         prompt = prefix + scenario.prompt + ' Ограничься подготовкой ответа в этом чате.'
         materials, check = scenario.materials, scenario.check

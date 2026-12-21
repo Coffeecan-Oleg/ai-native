@@ -56,8 +56,11 @@ def _rows(policy, skill=None):
 
 
 def catalogue(policy, query="", limit=8):
-    if not isinstance(query, str) or len(query) > 200 or type(limit) is not int or not 1 <= limit <= 20:
+    if not isinstance(query, str) or len(query) > 200 or type(limit) is not int or limit < 1:
         raise ValueError("invalid search")
+    # Clients sometimes ask for a large page to enumerate the whole catalogue.
+    # A search stays bounded. A title-only overview already returns all names.
+    limit = min(limit, 20)
     phrase = query.strip()
     question = SearchQuery(phrase)
     matches = []
@@ -75,6 +78,17 @@ def catalogue(policy, query="", limit=8):
             item["description"] = row["description"][:350]
         entries.append(item)
     return {"count": len(matches), "skills": entries}
+
+
+def connection_check(policy):
+    # Use precisely the same visibility and availability checks as the catalogue.
+    count = catalogue(policy)["count"]
+    return {
+        "status": "ok" if count else "empty",
+        "skill_count": count,
+        "message": ("Общий каталог Акметрона доступен. Попросите подобрать навык по вашей задаче."
+                    if count else "Связь есть, но каталог пуст. Передайте номер проверки администратору."),
+    }
 
 
 def read(policy, skill, offset=0, version=""):
