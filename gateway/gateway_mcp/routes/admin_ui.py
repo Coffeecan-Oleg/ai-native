@@ -304,6 +304,8 @@ def _navigation(*, active: str, is_admin: bool, training_enabled: bool = False, 
                 ('agents', 'Автономные агенты', '/admin/agents'),
                 ('metrics', 'Состояние шлюза', '/admin/metrics'),
                 ('integration-status', 'Интеграции', '/admin/integrations/status'),
+                *([('external-mcp', 'Внешние MCP-серверы', '/admin/external-mcp')]
+                  if corporate_access.external_enabled() else []),
                 ('activity-notifications', 'Уведомления', '/admin/activity-notifications'),
             ])
         return result + group('Профиль', [('reader-status', 'Мой доступ', '/join'),
