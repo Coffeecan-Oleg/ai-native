@@ -1078,9 +1078,9 @@
       "size": 6307
     },
     "services/company_connector.py": {
-      "sha256": "78865cd691f9a58ec02b5cd6fa123e477680280bb289bff4a31162937a456c3d",
-      "lf_sha256": "78865cd691f9a58ec02b5cd6fa123e477680280bb289bff4a31162937a456c3d",
-      "size": 13141
+      "sha256": "200e506a4e237d4f009a63c69e9d15f776ec71f599e525b95d83c094a2441ec5",
+      "lf_sha256": "200e506a4e237d4f009a63c69e9d15f776ec71f599e525b95d83c094a2441ec5",
+      "size": 13565
     },
     "services/company_library.py": {
       "sha256": "59318105124717eb6ff9c433d67448aa504e246c0496f9154cb61840bd2a7ca0",
@@ -1143,9 +1143,9 @@
       "size": 5955
     },
     "services/skill_packages.py": {
-      "sha256": "eb7659c8361bce87c8201e9c357a779a9d4cd5de68aa3b24097f23b9031c0be1",
-      "lf_sha256": "eb7659c8361bce87c8201e9c357a779a9d4cd5de68aa3b24097f23b9031c0be1",
-      "size": 10731
+      "sha256": "b054f8c896abb068972882ef1e66ebbfa0eefba847abe4eba52e83e4c1579b42",
+      "lf_sha256": "b054f8c896abb068972882ef1e66ebbfa0eefba847abe4eba52e83e4c1579b42",
+      "size": 13605
     }
   },
   "private_mounts_excluded": [
