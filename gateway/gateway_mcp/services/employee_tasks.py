@@ -140,6 +140,16 @@ _HINTS = {
 }
 
 
+_PROJECT_TOPICS = {
+    'подготовка заявки на проект': 'docs',
+    'проверка продуктовой гипотезы по фактам': 'market',
+    'разбиение проекта на этапы': 'docs',
+    'критический разбор решения': 'analytics',
+    'сверка упд и оплат по выписке': 'analytics',
+    'проверка и подготовка отчёта excel': 'analytics',
+}
+
+
 def topic_for(row):
     name = row['name']
     if row.get('origin', 'bundled') == 'bundled':
@@ -149,6 +159,9 @@ def topic_for(row):
             return 'sales'
         if name in _BY_NAME:
             return _BY_NAME[name]
+    title = row.get('title', '').casefold().strip()
+    if title in _PROJECT_TOPICS:
+        return _PROJECT_TOPICS[title]
     for field in ('title', 'description'):
         words = WORDS.findall(row.get(field, '').casefold().replace('ё', 'е'))
         for topic, hints in _HINTS.items():
