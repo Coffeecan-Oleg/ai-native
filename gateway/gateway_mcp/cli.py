@@ -38,7 +38,14 @@ def main() -> None:
     connection_parser.add_argument("--id", required=True)
     connection_parser.add_argument("--api-url", required=True)
     connection_parser.add_argument("--username", default="oauth2")
+    registry = subparsers.add_parser("registry-sync", help="Read VibeCode metadata into the project registry")
+    registry.add_argument("--interval-minutes", type=int, default=0, help="0 = once, otherwise 15..1440")
     args = parser.parse_args()
+    if args.command == "registry-sync":
+        from gateway_mcp.services.registry_sync import run
+        if args.interval_minutes and not 15 <= args.interval_minutes <= 1440:
+            parser.error("Expected 0 or 15..1440 minutes")
+        raise SystemExit(run(args.interval_minutes))
     if args.command == "factory-connection":
         from getpass import getpass
         from gateway_mcp.services.factory_readiness import provision_connection

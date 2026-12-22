@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "release_status": "prepared_not_deployed",
-  "migration_count": 31,
+  "migration_count": 32,
   "active_documents": [
+    "docs/application-registry.md",
     "docs/corporate-documentation-index.md",
     "docs/knowledge-base/01-corporate-entry.md",
     "docs/knowledge-base/02-operations-and-development.md",

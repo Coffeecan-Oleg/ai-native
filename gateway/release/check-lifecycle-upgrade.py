@@ -1,4 +1,4 @@
-"""25 -> 26 -> 27 -> 28 -> 29 -> 30 -> 31 on an explicitly isolated, synthetic test DB."""
+"""25 -> 26 -> 27 -> 28 -> 29 -> 30 -> 31 -> 32 on an explicitly isolated, synthetic test DB."""
 import hashlib,json,os,shutil,tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,7 +12,7 @@ def main():
     if os.getenv('GATEWAY_TEST_ISOLATED')!='true' or urlsplit(migrations.database_url()).path!='/platforma_upgrade_test':
         raise RuntimeError('Refuse a non-isolated upgrade database')
     files=migrations.migration_files()
-    if len(files)!=31 or files[-1].stem!='0031_skill_workspace':
+    if len(files)!=32 or files[-1].stem!='0032_application_registry':
         raise RuntimeError('Unexpected schema boundary')
     with tempfile.TemporaryDirectory() as temp:
         for path in files[:25]:shutil.copyfile(path,Path(temp)/path.name)
@@ -111,15 +111,27 @@ def main():
     schema29_tables=len(tables)
     tables.append('gateway_oauth_registered_clients')
     before31=snapshot()
-    last=migrations.migrate_up()
+    with tempfile.TemporaryDirectory() as temp:
+        for path in files[:31]:shutil.copyfile(path,Path(temp)/path.name)
+        with patch.dict(os.environ,{'GATEWAY_MIGRATIONS_DIR':temp}):
+            last=migrations.migrate_up()
     assert last['applied']==['0031_skill_workspace'] and not last['status']['pending']
-    assert before31==snapshot() and migrations.migrate_up()['applied']==[]
+    assert before31==snapshot()
     with migrations.connect() as conn:
         assert conn.execute('select count(*) n from platforma_skill_workspace').fetchone()['n']==0
         assert conn.execute("select count(*) n from assistant_skill_favorites where actor_subject='demo-31'").fetchone()['n']==1
-    print(json.dumps({'successful':True,'from_migrations':25,'to_migrations':31,'dev_upgrade_from':30,
-        'dev_upgrade_to':31,'schema30_tables_unchanged':len(tables),'schema29_tables_unchanged':schema29_tables,'schema27_tables_unchanged':schema27_tables,'schema28_tables_unchanged':schema28_tables,
-        'activity_notifications_disabled':True,'activity_outbox_empty':True,'new_tables':1,
+    schema30_tables=len(tables)
+    tables.append('platforma_skill_workspace')
+    before32=snapshot()
+    last=migrations.migrate_up()
+    assert last['applied']==['0032_application_registry'] and not last['status']['pending']
+    assert snapshot()==before32 and migrations.migrate_up()['applied']==[]
+    with migrations.connect() as conn:
+        for name in ('registry_projects','registry_revisions','registry_observations'):
+            assert not conn.execute(sql.SQL("select 1 from {}").format(sql.Identifier(name))).fetchall()
+    print(json.dumps({'successful':True,'from_migrations':25,'to_migrations':32,'dev_upgrade_from':31,
+        'dev_upgrade_to':32,'schema31_tables_unchanged':len(tables),'schema30_tables_unchanged':schema30_tables,'schema29_tables_unchanged':schema29_tables,'schema27_tables_unchanged':schema27_tables,'schema28_tables_unchanged':schema28_tables,
+        'activity_notifications_disabled':True,'activity_outbox_empty':True,'new_tables':3,
         'rate_state_retained':True,'private_draft_retained':True,
         'old_tables_unchanged':len(tables),'synthetic_publications_retained':3,
         'legacy_workflows_created':0,'idempotent':True,'production_data':False}))
