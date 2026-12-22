@@ -1,4 +1,5 @@
 from gateway_mcp.mcp_runtime import create_server
+from gateway_mcp.routes.application_registry import register_registry_routes
 from gateway_mcp.routes.admin_access import register_admin_access_routes
 from gateway_mcp.routes.admin_audit import register_admin_audit_routes
 from gateway_mcp.routes.activity_notifications import register_activity_notification_routes
@@ -83,6 +84,7 @@ def create_mcp():
     if not corporate_access.enabled():
         register_platforma_request_routes(server)
     register_platforma_skill_routes(server)
+    register_registry_routes(server)
     register_skill_lifecycle_routes(server)
     register_skill_activity_routes(server)
     register_platforma_guide_routes(server)

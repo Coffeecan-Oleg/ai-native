@@ -41,6 +41,7 @@ WEB_PATHS = frozenset({'/admin','/admin/audit','/admin/telemetry/skills',
     '/platforma/skills/manage','/platforma/skills/manage/action','/platforma/skills/manage/edit',
     '/platforma/skills/activity',
     '/platforma/how-it-works/download','/platforma/connection','/platforma/connection/report',
+    '/platforma/applications','/platforma/applications/action',
     '/platforma/help/ask',
     '/join','/auth/logout'})
 
