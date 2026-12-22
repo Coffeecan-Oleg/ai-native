@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 from uuid import uuid5, NAMESPACE_URL
 
@@ -14,6 +15,14 @@ READ_TOOLS = frozenset({'gateway_access_profile','gateway_search_tools','gateway
     'gateway_knowledge_space_get','gateway_knowledge_document_get','gateway_knowledge_search',
     'gateway_telemetry_skill_stats'})
 EVENT_TOOLS = frozenset({'gateway_telemetry_skill_started','gateway_telemetry_skill_completed','gateway_telemetry_skill_failed'})
+EXTERNAL_TOOLS = frozenset({'gateway_external_list', 'gateway_external_read'})
+
+
+def external_enabled():
+    return (enabled() and os.getenv('GATEWAY_EXTERNAL_MCP_ENABLED', '').lower() == 'true'
+            and bool(re.fullmatch(r'[a-f0-9]{32}', os.getenv('GATEWAY_BITRIX_MEMBER_ID', ''))))
+
+
 DEAL_SCOPE = 'deals:read'
 DEAL_TOOLS = frozenset({'gateway_deal_search', 'gateway_deal_get'})
 # Corporate entry exposes no fictional backend, including to the owner.
@@ -105,6 +114,8 @@ def from_claims(claims):
 
 def allowed_tools(scopes):
     result = set(READ_TOOLS | EVENT_TOOLS | READ_ROUTES | set(WRITE_ROUTES))
+    if external_enabled() and {'tools:read', 'tools:call'} <= set(scopes):
+        result.update(EXTERNAL_TOOLS)
     if DEAL_SCOPE in scopes and identity.deals_enabled():
         result.update(DEAL_TOOLS)
     if 'unisender:read' in scopes:
@@ -156,7 +167,7 @@ def profile(actor):
     if fresh.tool_allowlist is not None:
         tools.intersection_update(fresh.tool_allowlist)
     resources = [{'id':'mcp:'+t,'kind':'tool','operations':['write' if t in EVENT_TOOLS else 'read']}
-                 for t in sorted((READ_TOOLS|EVENT_TOOLS|DEAL_TOOLS)&tools)]
+                 for t in sorted((READ_TOOLS|EVENT_TOOLS|DEAL_TOOLS|EXTERNAL_TOOLS)&tools)]
     resources += [{'id':r,'kind':'backend_route','operations':['read']} for r in sorted(READ_ROUTES)]
     resources += [{'id':r,'kind':'backend_route','operations':['write']} for r in sorted(WRITE_ROUTES)]
     if 'unisender:read' in fresh.scopes:

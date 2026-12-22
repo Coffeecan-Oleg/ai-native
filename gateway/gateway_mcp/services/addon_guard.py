@@ -19,6 +19,7 @@ READ_TOOLS = {
     "gateway_knowledge_space_list", "gateway_knowledge_space_get",
     "gateway_knowledge_document_get", "gateway_knowledge_search",
     "gateway_deal_get", "gateway_deal_search",
+    "gateway_external_list", "gateway_external_read",
     "gateway_memory_search", "gateway_usage_dashboard", "gateway_telemetry_skill_stats",
 }
 WRITE_TOOLS = {

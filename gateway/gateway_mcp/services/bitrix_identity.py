@@ -223,7 +223,8 @@ def read_employee(tokens, expected_user=''):
     # No contacts, birthday, photo, phone, or whole profiles are retained.
     name = ' '.join(str(row.get(k) or '') for k in ('NAME','LAST_NAME')).strip()[:160]
     return {'subject':'bitrix24:'+tokens['member_id']+':'+user_id, 'user_id':user_id,
-            'member_id':tokens['member_id'], 'name':name, 'verified_at':time.time()}
+            'member_id':tokens['member_id'], 'name':name, 'verified_at':time.time(),
+            'departments':tuple(str(item) for item in departments)}
 
 
 def _save(tokens, employee):
