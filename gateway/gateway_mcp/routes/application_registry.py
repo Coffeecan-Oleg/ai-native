@@ -137,9 +137,15 @@ def listing(data, query, stage, token):
 def remote_info(item):
     states = {'RUNNING':'сервер запущен','SLEEPING':'спящий режим','STOPPED':'сервер остановлен',
               'PROVISIONING':'идёт подготовка','ERROR':'ошибка сервера',None:'состояние неизвестно'}
+    from datetime import datetime
+    moments = ''
+    for key, label in (('saved_at','Код сохранён'),('deployed_at','Последняя успешная выкладка')):
+        if key in item:
+            stamp = when(datetime.fromisoformat(item[key])) if item[key] else 'нет данных'
+            moments += '<br>'+label+' · '+e(stamp)
     return ('Вайбкод · <strong>'+e(item['title'])+'</strong> · '+e(item['author'] or 'имя не указано')+
-            ' · '+e(item['version'] or 'нет версии')+' · '+e(states.get(item['status'],'состояние неизвестно'))+
-            ' · '+('свои' if item['scope']=='mine' else 'доступные чужие'))
+            ' · сохранение кода '+e(item['version'] or 'без номера')+' · '+e(states.get(item['status'],'состояние неизвестно'))+
+            ' · '+('свои' if item['scope']=='mine' else 'доступные чужие')+moments)
 
 
 def detail(actor, data, token):
@@ -194,11 +200,17 @@ def review(data):
         text += '<p role="alert">Сверка устарела или не завершилась. Подтверждение новых связей приостановлено.</p>'
         text += f'<small>Последняя попытка · {when(last["observed_at"])} · {e(last["outcome"])}</small>'
     if good:
+        if good.get('source') == 'vibecode:selected':
+            text += '<p>Сверяем только два выбранных приложения. Остальные карточки в эту проверку не входят.</p>'
         mine = sum(v['scope']=='mine' for v in good['items'].values())
         text += (f'<p><strong>Видно приложений · {len(good["items"])}</strong> · своих {mine} · доступных чужих '
                  f'{len(good["items"])-mine}</p><small>Последняя успешная сверка · {when(good["observed_at"])}</small>')
     text += ('<p>Ключ видит только свои и открытые ему приложения. Пропуск не означает удаление. '
-             'Имена и названия помогают проверить связь. Сравнение версий относится к сохранённому коду.</p></section>')
+             'Номер сохранения кода и версия работающего приложения могут различаться.</p></section>')
+    if good and good.get('source') == 'vibecode:selected':
+        text += '<h2>Выбранные приложения · '+('последняя сверка' if data['usable'] else 'прежние данные')+'</h2>'
+        for item in good['items'].values():
+            text += '<article class="r-card"><p>'+remote_info(item)+'</p></article>'
     text += f'<h2>Требуют проверки · {len(data["issues"])}</h2>'
     for row, key, remote, reasons in data['issues']:
         text += '<article class="r-card"><div class="r-status">'+''.join(

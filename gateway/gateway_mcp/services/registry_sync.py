@@ -1,4 +1,5 @@
-"""Opt-in collector for the two paged VibeCode lists. Never use a user's chat credentials."""
+"""Opt-in VibeCode collector for paged lists or a fixed pair of owned apps. Never use a user's chat credentials."""
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
@@ -49,7 +50,42 @@ def _project(item, scope):
                      author=registry.label(author, 200) if author else '', version=version, status=status)
 
 
-def collect(client, expected_owner, *, pinned=False):
+def _instant(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 40:
+        raise Rejected('response')
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        raise Rejected('response')
+    return stamp.astimezone(timezone.utc).isoformat()
+
+
+def selected_ids():
+    # An empty setting must never expand a pilot to all projects.
+    try:
+        keys = tuple(registry.stable_id(k.strip()) for k in os.environ.get('REGISTRY_VIBE_APP_IDS', '').split(','))
+    except ValueError:
+        raise Rejected('configuration') from None
+    if len(keys) != 2 or len(set(keys)) != len(keys):
+        raise Rejected('configuration')
+    return keys
+
+
+def _selected(client):
+    result = {}
+    for key in selected_ids():
+        raw = _get(client, '/applications/' + key)['data']
+        actual, item = _project(raw, 'mine')
+        if actual != key or raw.get('viewerState') != 'owner':
+            raise Rejected('application_mismatch')
+        item.update(saved_at=_instant((raw.get('sources') or {}).get('latestSavedAt')),
+                    deployed_at=_instant((raw.get('server') or {}).get('lastDeployedAt')))
+        result[key] = item
+    return result
+
+
+def collect(client, expected_owner, *, pinned=False, selected=False, names=None):
     me = _get(client, '/me')['data']
     uid = me['owner']['userId']
     if (me.get('type') != 'personal' or me.get('portal') != registry.PORTAL
@@ -57,10 +93,17 @@ def collect(client, expected_owner, *, pinned=False):
             or set(me['scopes']) - {'vibe:feedback'} or not re.fullmatch(r'[1-9][0-9]{0,18}', expected_owner)
             or (uid is None and not pinned) or (uid is not None and str(uid) != expected_owner)):
         raise Rejected('identity')
+    if selected and names is not None:
+        raise Rejected('configuration')
+    if selected:
+        return _selected(client)
+    if names is not None and (len(names) != 2 or len(set(names)) != 2 or
+                              any(registry.label(n, 240) != n for n in names)):
+        raise Rejected('configuration')
     # feed may be truncated. Disjoint mine + shared has no feed cap.
     items = {}
     deadline = time.monotonic() + 90
-    for scope in ('mine', 'shared'):
+    for scope in (('mine',) if names is not None else ('mine', 'shared')):
         total = limit = None
         received = 0
         for page in range(1, MAX_PAGES + 1):
@@ -85,12 +128,23 @@ def collect(client, expected_owner, *, pinned=False):
                 break
         else:
             raise Rejected('incomplete')
+    if names is not None:
+        matches = {}
+        for title in names:
+            found = [(k,v) for k,v in items.items() if v['title'] == title]
+            if len(found) != 1 or not found[0][1]['author']:
+                raise Rejected('ambiguous_or_missing')
+            k, v = found[0]
+            matches[k] = {'title':v['title'], 'author':v['author']}
+        return matches
     return items
 
 
-def _fetch():
+def _fetch(*, selected=False, names=None):
     path = Path(os.environ.get('REGISTRY_VIBE_KEY_FILE', ''))
     owner = os.environ.get('GATEWAY_BITRIX_OWNER_USER_ID', '')
+    if selected:
+        selected_ids()  # Reject invalid configuration before opening a file or making requests.
     if not path.is_absolute() or not owner:
         raise Rejected('configuration')
     with path.open(encoding='ascii') as f:
@@ -103,17 +157,20 @@ def _fetch():
         raise Rejected('identity')
     with httpx.Client(headers={'X-Api-Key': key}, timeout=10, trust_env=False,
                       follow_redirects=False) as client:
-        return collect(client, owner, pinned=bool(pin))
+        return collect(client, owner, pinned=bool(pin), selected=selected, names=names)
 
 
-def once():
+def once(*, selected=False):
+    source = 'vibecode:selected' if selected else 'vibecode:mine+shared'
     with migrations.connect() as db:
         # Worker lock is separate from the short publication lock taken by the UI.
         if not db.execute("select pg_try_advisory_xact_lock(hashtextextended('registry-read',0)) as ok").fetchone()['ok']:
             return {'outcome':'busy'}
         items = None
         try:
-            items = _fetch()
+            if not selected and 'REGISTRY_VIBE_APP_IDS' in os.environ:
+                raise Rejected('configuration')
+            items = _fetch(selected=True) if selected else _fetch()
             outcome = 'ok'
         except Rejected as error:
             outcome = str(error)
@@ -124,8 +181,8 @@ def once():
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             outcome = 'response'
         db.execute("select pg_advisory_xact_lock(hashtextextended('registry-snapshot',0))")
-        db.execute('insert into registry_observations (portal,outcome,items) values (%s,%s,%s)',
-                   (registry.PORTAL, outcome, Jsonb(items) if items is not None else None))
+        db.execute('insert into registry_observations (portal,source,outcome,items) values (%s,%s,%s,%s)',
+                   (registry.PORTAL, source, outcome, Jsonb(items) if items is not None else None))
         db.execute("""delete from registry_observations where portal=%s and id not in
             (select id from registry_observations where portal=%s order by id desc limit 30)
             and id <> coalesce((select max(id) from registry_observations
@@ -133,10 +190,23 @@ def once():
         return {'outcome':outcome, 'count':len(items) if items is not None else None}
 
 
-def run(minutes):
+def run(minutes, *, selected=False, names=None):
+    if names is not None:
+        try:
+            if minutes or selected:
+                raise Rejected('configuration')
+            candidates = _fetch(names=names)
+        except Rejected as exc:
+            print(json.dumps({'outcome':str(exc)}))
+            return 1
+        except Exception:
+            print(json.dumps({'outcome':'preview_failed'}))
+            return 1
+        print(json.dumps({'outcome':'preview', 'candidates':candidates}))
+        return 0
     while True:
         try:
-            result = once()
+            result = once(selected=selected)
         except Exception:
             # Do not expose HTTP bodies, headers, database URLs or connection errors to stdout.
             result = {'outcome':'internal_error'}
