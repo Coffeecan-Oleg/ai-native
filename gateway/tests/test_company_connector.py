@@ -61,6 +61,59 @@ class CompanyTest(unittest.TestCase):
         self.assertFalse(result["isError"], result["content"][0]["text"][:150])
         return json.loads(result["content"][0]["text"])
 
+    def test_text_client_receives_verified_source_before_the_long_instruction(self):
+        from gateway_mcp.services import skill_packages as pkg
+        sid = "datasheet-ru-localizer"
+        row = next(r for r in corporate_skills.list_skills()["skills"] if r["name"] == sid)
+        self.policy = keys.load(self.path)
+        self.policy["packages"] = {sid: pkg.pin(row)}
+        self.save()
+        card = self.tool("company_skill_read", skill=sid)
+        self.assertEqual(list(card)[:2], ["gateway_request_id", "package"])
+        package = card["package"]
+        source = package["direct_files"]
+        self.assertEqual(package["file_count"], 30)
+        self.assertEqual(package["status"], "approved")
+        self.assertEqual(package["tool"], "company_skill_package")
+        self.assertEqual(source["base_url"], "https://raw.githubusercontent.com/Coffeecan-Oleg/ai-native/e98f89e94a4dc5168b648328b80aad6b67f5a10a/gateway/gateway_mcp/corporate_skills/datasheet-ru-localizer/")
+        self.assertEqual(source["inventory_sha256"], pkg.pin(row))
+        self.assertEqual(source["manifest_sha256"], row["files"][source["manifest"]]["sha256"])
+        self.assertLess(len(json.dumps(package, ensure_ascii=False).encode()), 4096)
+        self.assertNotIn(self.token, str(source))
+        self.assertNotIn(source["base_url"], str(self.events))
+        self.assertNotIn("direct_files", str(self.tool("company_skill_list")))
+
+    def test_no_public_hint_without_current_package_approval(self):
+        from gateway_mcp.services import skill_packages as pkg
+        sid = "datasheet-ru-localizer"
+        row = next(r for r in corporate_skills.list_skills()["skills"] if r["name"] == sid)
+        self.policy = keys.load(self.path)
+        for packages in ({}, {sid: "a"*64}):
+            self.policy["packages"] = packages
+            self.save()
+            card = self.tool("company_skill_read", skill=sid)
+            self.assertNotIn("direct_files", card["package"])
+            self.assertNotIn("raw.githubusercontent.com", str(card["package"]))
+        self.policy["packages"] = {sid: pkg.pin(row)}
+        self.save()
+        with patch.object(pkg, "_bundled_bytes", return_value={"SKILL.md": b"changed"}):
+            self.assertNotIn("direct_files", self.tool("company_skill_read", skill=sid)["package"])
+        self.policy["exclude"] = [sid]
+        self.save()
+        resp = self.post("tools/call", {"name":"company_skill_read", "arguments":{"skill":sid}})
+        self.assertTrue(resp.json()["result"]["isError"])
+        self.assertNotIn("raw.githubusercontent.com", resp.text)
+
+    def test_no_hint_for_new_digest_other_id_or_version(self):
+        import copy
+        from gateway_mcp.services import skill_packages as pkg
+        row = next(r for r in corporate_skills.list_skills()["skills"] if r["name"] == "datasheet-ru-localizer")
+        for changed in ({"version":"0.2.1"}, {"name":"another"}, {"name":"shared-example"}):
+            self.assertIsNone(pkg._public_files(row | changed))
+        copy_row = copy.deepcopy(row)
+        copy_row["files"]["SKILL.md"]["sha256"] = "0"*64
+        self.assertIsNone(pkg._public_files(copy_row))
+
     def test_full_package_requires_exact_repeated_approval(self):
         import base64, hashlib, io, zipfile
         from gateway_mcp.services import skill_packages as pkg

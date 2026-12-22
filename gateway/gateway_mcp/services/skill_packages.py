@@ -103,6 +103,40 @@ def needs(row):
     return []
 
 
+# Only this reviewed public snapshot is a fallback. Never infer mirrors for other
+# skills, uploads, private mounts, new versions or a changed inventory.
+_PUBLIC_DATASHEET_PIN = "72cd36f914299bce50ae39ca38874261f3ac72d0e55282a9dd8a4e9e806464be"
+_PUBLIC_DATASHEET_BASE = (
+    "https://raw.githubusercontent.com/Coffeecan-Oleg/ai-native/"
+    "e98f89e94a4dc5168b648328b80aad6b67f5a10a/"
+    "gateway/gateway_mcp/corporate_skills/datasheet-ru-localizer/"
+)
+
+
+def _public_files(row):
+    """Metadata only. The Gateway never fetches a remote file or issues a bearer URL."""
+    if (row["name"] != "datasheet-ru-localizer" or row["version"] != "0.2.0"
+            or pin(row) != _PUBLIC_DATASHEET_PIN):
+        return None
+    return {
+        "base_url": _PUBLIC_DATASHEET_BASE,
+        "manifest": DESCRIPTOR,
+        "manifest_sha256": row["files"][DESCRIPTOR]["sha256"],
+        "inventory_sha256": _PUBLIC_DATASHEET_PIN,
+        "how": (
+            "Если среда разрешает внешнее чтение, получи публичные файлы в Python. Только HTTPS GET "
+            "с base_url, без перенаправлений, ключей, cookies и отправки документов. "
+            "Сначала проверь SHA-256 manifest, затем получи 29 файлов из required_files. "
+            "Учитывай и сам manifest. Проверь все 30 файлов до записи или запуска. "
+            "Для каждого относительного имени inventory[name]=[sha256_в_hex,размер_в_байтах]. "
+            "Сверь inventory_sha256 с SHA-256 от json.dumps([id,version,inventory], "
+            "sort_keys=True,separators=(',',':')).encode('utf-8'). "
+            "При несовпадении остановись. Сохрани в новой локальной папке с подкаталогами. "
+            "При запрете сети используй ZIP из карточки Платформы."
+        ),
+    }
+
+
 def preflight(policy, row, text):
     files = row.get("files", {})
     missing = sorted((set(_MENTION.findall(text)) | set(_LINK.findall(text))).difference(files))
@@ -122,7 +156,7 @@ def preflight(policy, row, text):
             ready = True
     except (OSError, KeyError, ValueError, TypeError):
         invalid = True
-    return {"tool": "company_skill_package" if ready else None,
+    details = {"tool": "company_skill_package" if ready else None,
             "version": row["version"], "file_count": len(files), "needs": needs(row),
             "missing_count": len(missing), "status": ("incomplete" if missing or invalid else
                                                     "approved" if ready else "manual"),
@@ -130,6 +164,17 @@ def preflight(policy, row, text):
                           "Получи ZIP инструментом company_skill_package, проверь SHA-256 и уточни недостающие исходные данные."
                           if ready else "Если нужны вложения, скачай ZIP из карточки Платформы с личным доступом."),
             "safety": "Не передавай исходные документы шлюзу. Не запускай непроверенные скрипты."}
+
+    if ready and (direct := _public_files(row)):
+        next_step = (
+            "Если клиент умеет сохранять ответы MCP прямо на диск, используй company_skill_package. "
+            "Если доступен только текст в чате, не собирай base64 через модель. Используй direct_files "
+            "для проверенной публичной копии либо проверенный локальный ZIP. "
+            "Не отправляй исходник. Сначала проверь файлы и возможность собрать PDF."
+        )
+        details.pop("next_step")
+        return {"next_step": next_step, "direct_files": direct, **details}
+    return details
 
 
 def _published_bytes(actor, row):

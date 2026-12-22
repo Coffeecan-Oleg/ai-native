@@ -66,6 +66,10 @@ async def _perform(ctx, name, operation, *args):
         raise ValueError("Пакет недоступен или версия изменилась. Перечитай карточку. Номер запроса " + receipt)
     if status != "ok":
         raise ValueError("Материал недоступен. ID запроса " + receipt)
+    # Put the small receipt and delivery instructions ahead of a potentially long SKILL.md.
+    if name == "company_skill_read" and "direct_files" in (result.get("package") or {}):
+        card = {"gateway_request_id": receipt, "package": result["package"], **result}
+        return json.dumps(card, ensure_ascii=False)
     return json.dumps(result | {"gateway_request_id": receipt}, ensure_ascii=False)
 
 
@@ -102,7 +106,7 @@ def _server(origin):
 
     @server.tool(annotations=_annotations("Прочитать инструкцию навыка"))
     async def company_skill_read(ctx: Context, skill: str, offset: int = 0, version: str = "") -> str:
-        """Передай только ID навыка, без пути к файлу. Дочитай инструкцию по next_offset и version. До работы проверь package.needs и package.next_step. Если клиент не сохраняет ZIP, предложи кнопку «Скачать ZIP» на Платформе."""
+        """Передай только ID навыка, без пути к файлу. Дочитай инструкцию по next_offset и version. До работы проверь package.needs и package.next_step. Если MCP возвращает только текст, проверь package.direct_files до ручного скачивания ZIP. Без этой опции предложи «Скачать ZIP» на Платформе."""
         return await _perform(ctx, "company_skill_read", company_library.read, skill, offset, version)
 
     @server.tool(annotations=_annotations("Получить файлы навыка Акметрона"))
