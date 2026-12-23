@@ -260,3 +260,90 @@ class Registry(unittest.TestCase):
         with migrations.connect() as db:
             db.execute("update registry_observations set observed_at=now()-interval '25 hours'")
         self.assertFalse(svc.read(self.admin,view='review')['usable'])
+
+    def test_selected_registry(self):
+        import httpx
+        import json
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        with TemporaryDirectory() as d:
+            f = Path(d)/'fixture'
+            f.write_text('vibe_api_fixture_only',encoding='ascii')
+            self.enterContext(patch.dict(os.environ,REGISTRY_VIBE_APP_IDS='slot,oem',REGISTRY_VIBE_KEY_FILE=str(f),
+                                         REGISTRY_VIBE_KEY_SHA256=''))
+            client = self.client('73')
+            items = {'slot':('Тестовый календарь','1.2.3'),'oem':('Тестовая сводка','v0.5.0')}
+            keys = {k:svc.submit(self.admin,create(title=t,version=v,stage='live',proposed_id='')) for k,(t,v) in items.items()}
+            svc.submit(self.other,create(title='Другой проект',proposed_id='other'))
+            responses = {}
+            calls = []
+            for k,(title,version) in items.items():
+                responses[k] = dict(id=k,name=('Приложение: ' if k=='slot' else '')+title,author={'name':self.admin.login},
+                    viewerState='owner',server=dict(status='RUNNING',lastDeployedAt='2026-12-10T09:00:00Z'),
+                    sources=dict(latestVersionId='v17',latestSavedAt='2026-12-16T08:30:00Z'),description='private')
+            def reply(req):
+                calls.append(req.url.path)
+                self.assertEqual(req.method,'GET')
+                if req.url.path=='/v1/me':
+                    return httpx.Response(200,json=dict(success=True,data=dict(type='personal',portal=svc.PORTAL,
+                        owner={'userId':'73'},accessMode='READONLY',scopes=[])))
+                self.assertIn(req.url.path,['/v1/applications/slot','/v1/applications/oem'])
+                data=responses[req.url.path.split('/')[-1]]
+                if isinstance(data,int):
+                    return httpx.Response(data,text='private')
+                if data is None:
+                    raise httpx.ReadTimeout('private')
+                return httpx.Response(200,json=dict(success=True,data=data))
+            cls = httpx.Client
+            def cycle():
+                calls.clear()
+                with patch.object(httpx,'Client',side_effect=lambda **kw:cls(transport=httpx.MockTransport(reply),**kw)):
+                    result=registry_sync.once(selected=True)
+                self.assertEqual(calls,['/v1/me','/v1/applications/slot','/v1/applications/oem'])
+                return result['outcome']
+            review=lambda:svc.read(self.admin,view='review')
+            self.assertEqual(cycle(),'ok')
+            first=review()
+            self.assertEqual(first['good']['source'],'vibecode:selected')
+            self.assertEqual(len(first['issues']),2)
+            self.assertTrue(all(not row['linked_id'] for row in svc.read(self.admin)['rows']))
+            observation=str(first['good']['id'])
+            for k,(title,version) in items.items():
+                svc.submit(self.admin,change(keys[k],'save',1,**inputs(title=title,version=version,stage='live',proposed_id=k)))
+                svc.submit(self.admin,change(keys[k],'link',2,observation=observation,confirm='yes'))
+            self.assertFalse(review()['issues'])
+            page = client.get(PATH+'?view=review').text
+            for value in ('Тестовый календарь','Тестовая сводка','v17','16.12.2026 · 11:30 МСК','10.12.2026 · 12:00 МСК','Требуют проверки · 0'):
+                self.assertIn(value,page)
+            self.assertNotIn('Другой проект',page)
+            self.assertNotIn('private',json.dumps(review()['good']['items']))
+            responses['slot']['sources']['latestVersionId']='v18'
+            responses['oem']['server']['status']='STOPPED'
+            self.assertEqual(cycle(),'ok')
+            latest=review()
+            self.assertEqual(len(latest['issues']),1)
+            self.assertEqual(latest['issues'][0][-1],['Проверьте доступность сервера'])
+            self.assertEqual(latest['good']['items']['slot']['version'],'v18')
+            stored=responses['oem']
+            responses['slot']['sources']['latestVersionId']='v19'
+            for failure in (403,404,429,500,None):
+                responses['oem']=failure
+                self.assertEqual(cycle(),'network' if failure is None else 'http_'+str(failure))
+                info=review()
+                self.assertFalse(info['usable'])
+                self.assertEqual(latest['good']['id'],info['good']['id'])
+                self.assertEqual(info['good']['items']['slot']['version'],'v18')
+            self.assertIn('прежние данные',client.get(PATH+'?view=review').text)
+            responses['oem']=stored
+            responses['oem']['server']['status']='RUNNING'
+            self.assertEqual(cycle(),'ok')
+            self.assertTrue(review()['usable'])
+            self.assertEqual(review()['good']['items']['slot']['version'],'v19')
+            self.assertFalse(review()['issues'])
+            for k,(title,version) in items.items():
+                state=svc.read(self.admin,project=str(keys[k]))
+                self.assertEqual(state['row']['version'],version)
+                self.assertEqual(state['row']['stage'],'live')
+                self.assertEqual(state['row']['owner_subject'],self.admin.subject)
+                self.assertEqual([x['action'] for x in state['history']],['link','save','create'])
+            self.assertEqual(registry_sync.once()['outcome'],'configuration')

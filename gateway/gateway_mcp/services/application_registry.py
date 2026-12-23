@@ -225,11 +225,14 @@ def read(actor, *, view='', project='', query='', stage=''):
 def compare(rows, good):
     """Report facts and suspicions separately. Absence from one key is never deletion."""
     items = good['items'] if good else {}
+    selected = bool(good and good.get('source') == 'vibecode:selected')
     used = {r['linked_id'] for r in rows if r['linked_id']}
     proposed = Counter(r['proposed_id'] for r in rows if r['proposed_id'])
     issues = []
     for r in rows:
         key = r['linked_id']
+        if selected and (key or r['proposed_id']) not in items:
+            continue
         reasons = []
         if not key:
             reasons.append('Подтвердите связь' if r['proposed_id'] else 'Уточните ID Вайбкода, если приложение там есть')
@@ -243,11 +246,13 @@ def compare(rows, good):
             reasons.append('Нет в доступной выборке. Проверьте видимость')
         elif key in items:
             remote = items[key]
-            if r['title'] != remote['title']:
+            display_title = remote['title'].removeprefix('Приложение: ') if selected else remote['title']
+            if r['title'] not in (display_title, remote['title']):
                 reasons.append('Различаются названия')
             if remote['author'] and remote['author'].casefold() != r['owner_name'].casefold():
                 reasons.append('Сверьте имена владельцев')
-            if remote['version'] and r['version'] != remote['version']:
+            # The editor's save number cannot be compared to an app release label.
+            if not selected and remote['version'] and r['version'] != remote['version']:
                 reasons.append('Отличается последняя сохранённая версия')
             if r['stage'] == 'live' and remote['status'] in ('STOPPED','ERROR'):
                 reasons.append('Проверьте доступность сервера')
@@ -257,5 +262,5 @@ def compare(rows, good):
             issues.append((r, r['proposed_id'], items.get(r['proposed_id']), reasons))
     for key in sorted(items.keys() - used):
         if key not in proposed:
-            issues.append((None, key, items[key], ['В Вайбкоде без карточки']))
+            issues.append((None, key, items[key], ['Укажите этот ID в существующей карточке и проверьте связь' if selected else 'В Вайбкоде без карточки']))
     return issues
