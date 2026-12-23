@@ -2,7 +2,7 @@
 import hashlib
 import re
 
-from gateway_mcp.services import corporate_skills, skill_library
+from gateway_mcp.services import corporate_skills, skill_intents, skill_library
 from gateway_mcp.services.text_search import SearchQuery
 
 SKILL = re.compile(r"[a-z0-9][a-z0-9_-]{0,127}")
@@ -66,11 +66,14 @@ def catalogue(policy, query="", limit=8):
     limit = min(limit, 20)
     phrase = query.strip()
     question = SearchQuery(phrase)
+    hints = skill_intents.intents(question) if phrase else ()
     matches = []
     for row in _rows(policy):
+        if row.get("publication_state", "published") != "published":
+            continue
         score = 1
         if phrase:
-            score, _ = question.match(row["name"] + "\n" + row["title"], row["description"])
+            score = skill_intents.score(question, row, hints)
         if score:
             matches.append((-score, row["title"].casefold(), row["name"], row))
     matches.sort(key=lambda hit: hit[:3])

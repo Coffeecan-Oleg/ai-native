@@ -463,9 +463,9 @@
       "size": 4439
     },
     "services/corporate_skills.py": {
-      "sha256": "2fcf1d1820720cafa84f7f65ef5356773e646ee67a105bd5ad217257edcda36a",
-      "lf_sha256": "2fcf1d1820720cafa84f7f65ef5356773e646ee67a105bd5ad217257edcda36a",
-      "size": 5655
+      "sha256": "c41d9322ac1749efa7b6e2a94db6ab46050c61db3df374d68543ba34fdeadd82",
+      "lf_sha256": "c41d9322ac1749efa7b6e2a94db6ab46050c61db3df374d68543ba34fdeadd82",
+      "size": 5715
     },
     "services/credential_checks.py": {
       "sha256": "1acf6d8b847e209ee9872c2d70f11fc868c52fde934db3f725a985ae77fd416c",
@@ -1083,9 +1083,9 @@
       "size": 13565
     },
     "services/company_library.py": {
-      "sha256": "59318105124717eb6ff9c433d67448aa504e246c0496f9154cb61840bd2a7ca0",
-      "lf_sha256": "59318105124717eb6ff9c433d67448aa504e246c0496f9154cb61840bd2a7ca0",
-      "size": 6468
+      "sha256": "b9e77575cb1c1e8cd3e731c9c4a1985664d24288635b981db66d1a6e41337341",
+      "lf_sha256": "b9e77575cb1c1e8cd3e731c9c4a1985664d24288635b981db66d1a6e41337341",
+      "size": 6604
     },
     "help_assets/in-app-help.js": {
       "sha256": "0718f07c962c19e53c3f9bdbac34d2b1e70a76c23e80eea46a217f472334bdf2",
@@ -1181,6 +1181,11 @@
       "sha256": "e57403ffb96d8440b5f01ba476e00d0f574c073bf760b677050c40a1bf981fc4",
       "lf_sha256": "e57403ffb96d8440b5f01ba476e00d0f574c073bf760b677050c40a1bf981fc4",
       "size": 6182
+    },
+    "services/skill_intents.py": {
+      "sha256": "f0a3599a1a3ea21fe38360d69d20a3390b17db665ee39e4e82fb40f4a045da8a",
+      "lf_sha256": "f0a3599a1a3ea21fe38360d69d20a3390b17db665ee39e4e82fb40f4a045da8a",
+      "size": 16888
     }
   },
   "private_mounts_excluded": [

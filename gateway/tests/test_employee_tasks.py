@@ -216,3 +216,63 @@ class TaskTests(unittest.TestCase):
         self.assertIn("script-src 'nonce-one'",result.headers['content-security-policy'])
         self.assertIn("frame-ancestors 'none'",result.headers['content-security-policy'])
         self.assertEqual(int(result.headers['content-length']),len(result.body))
+
+
+class IntentTests(unittest.TestCase):
+    def both(self, rows, query):
+        from gateway_mcp.services import company_library
+
+        ids = [r["name"] for r in corporate_skills.ranked_skills(rows, query)]
+        with patch.object(company_library, "_rows", return_value=iter(rows)):
+            result = company_library.catalogue({}, query)
+        self.assertEqual(ids, [r["id"] for r in result["skills"]])
+        return ids
+
+    def test_domain_and_region_together(self):
+        rows = [row("all", "Карта целевых заказчиков"),
+                row("centre", "Карта целевых заказчиков — ЦФО"),
+                row("east", "Карта целевых заказчиков — ДФО")]
+        self.assertEqual(self.both(rows, "Кому предложить приборы в Туле"), ["centre"])
+        self.assertEqual(self.both(rows, "Куда сбывать приборы во Владивостоке"), ["east"])
+        self.assertEqual(self.both(rows, "Где искать заказчиков"), ["all"])
+        self.assertEqual(self.both(rows, "Как добраться из Москвы во Владивосток"), [])
+
+    def test_same_intent_in_both_catalogues(self):
+        rows = [row("sales", "Анализ зависших сделок"),
+                row("money", "Сверка УПД и оплат по выписке", origin="uploaded"),
+                row("changes", "Сверка версий договоров"),
+                row("brief", "Протоколы встреч")]
+        for query, wanted in [
+            ("Какие сделки давно стоят на месте", "sales"),
+            ("Найди отгрузки, которые ещё не оплачены", "money"),
+            ("Что поменяли в договоре", "changes"),
+            ("Кто за что отвечает после совещания, какие поручения", "brief"),
+        ]:
+            with self.subTest(query=query):
+                self.assertEqual(self.both(rows, query), [wanted])
+        for query in ["Как оплатить парковку", "Уточни ИНН поставщика по договору",
+                      "Как изменился договор 48219", "missing-skill-999"]:
+            self.assertEqual(self.both(rows, query), [])
+
+    def test_draft_and_private_rows_never_leak_from_intent(self):
+        from gateway_mcp.services import company_library
+        rows = [row("private", "Протоколы встреч", files={"SKILL.md": {}}),
+                row("draft", "Протоколы встреч", publication_state="draft", files={"SKILL.md": {}})]
+        query = "Собери поручения после переговоров"
+        self.assertEqual(self.both(rows, query), ["private"])
+        with patch.object(corporate_skills, "enabled", return_value=True), patch.object(
+                corporate_skills, "list_skills", return_value={"skills": rows}):
+            policy = {"exclude": ["private"], "bundled": True, "owner_publications": False}
+            for phrase in [query, "", "private", "Протоколы встреч"]:
+                self.assertEqual(company_library.catalogue(policy, phrase), {"count": 0, "skills": []})
+
+    def test_prefer_single_exact_id_and_title(self):
+        rows = [row("another", "Уточнение", "proposal-demo"),
+                row("proposal-demo", "Проверка комплектности ТКП")]
+        for query in ["proposal-demo", "Проверка комплектности ТКП"]:
+            self.assertEqual(self.both(rows, query)[0], "proposal-demo")
+
+    def test_browser_task_and_author(self):
+        rows = [row("manager", "Оценка качества менеджеров", author="Ольга")]
+        for query in ["Ольга", "Как менеджер провёл разговор"]:
+            self.assertEqual(corporate_skills.ranked_skills(rows, query, match_author=True), rows)
