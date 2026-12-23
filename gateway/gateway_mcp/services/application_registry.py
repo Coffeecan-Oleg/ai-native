@@ -14,7 +14,7 @@ PORTAL = identity.PORTAL
 STAGES = dict(idea='Идея', draft='Черновик', building='В разработке', testing='На проверке',
               ready='Готово к выпуску', live='Работает', paused='Приостановлено', archive='В архиве')
 ORIGINS = dict(platform='С Платформой', independent='Без Платформы', unknown='Нужно уточнить')
-ACTIONS = dict(create='Создание', save='Обновление', offer='Предложение владельцу',
+ACTIONS = dict(guide='Обновление инструкции', create='Создание', save='Обновление', offer='Предложение владельцу',
                cancel='Отмена предложения', decline='Отказ', accept='Смена владельца',
                link='Подтверждение связи', unlink='Отмена связи')
 FIELDS = ('title', 'purpose', 'version', 'stage', 'origin', 'proposed_id')
@@ -63,6 +63,10 @@ def _fields(form):
 
 def _record(db, actor, row, action, observation=None):
     snapshot = {k: row[k] for k in HISTORY}
+    if action == 'guide':
+        # The previous reader only understands the original event vocabulary.
+        snapshot['guide_updated'] = True
+        action = 'save'
     if observation:
         snapshot['observation'] = observation
     db.execute("""insert into registry_revisions
@@ -152,9 +156,14 @@ def _change(db, actor, row, form):
 
 
 def submit(actor, form):
+    from gateway_mcp.services import registry_discovery, registry_guide
     actor = employee(actor)
     action = form['action']
     with platforma_onboarding._db() as db:
+        if action in registry_discovery.ACTIONS:
+            return registry_discovery.submit(db,actor,form)
+        if action == 'guide':
+            return registry_guide.save(db,actor,form)
         if action == 'create':
             return _create(db, actor, form)
         extra = {'save': FIELDS, 'offer': ('recipient',), 'link': ('observation','confirm'),
@@ -183,12 +192,13 @@ def submit(actor, form):
         return row['id'] if admin(actor) or actor.subject == row['owner_subject'] else None
 
 
-def read(actor, *, view='', project='', query='', stage=''):
+def read(actor, *, view='', project='', query='', stage='', state=''):
+    from gateway_mcp.services import registry_discovery, registry_guide
     actor = employee(actor)
     manager = admin(actor)
-    if view == 'review' and not manager:
+    if view in ('review','inventory') and not manager:
         raise PermissionError
-    if view not in ('', 'new', 'review') or (stage and stage not in STAGES) or len(query) > 120:
+    if view not in ('', 'new', 'review','inventory') or (stage and stage not in STAGES) or len(query) > 120:
         raise ValueError
     if view == 'new':
         return {}
@@ -201,16 +211,23 @@ def read(actor, *, view='', project='', query='', stage=''):
                 raise PermissionError
             history = db.execute("""select * from registry_revisions where project_id=%s
                 order by revision desc""", (row['id'],)).fetchall()
+            for entry in history:
+                if entry['action'] == 'save' and entry['snapshot'].get('guide_updated') is True:
+                    entry['action'] = 'guide'
             result = dict(row=row, history=history)
+            if row['owner_subject']==actor.subject:
+                result['guide'] = registry_guide.prepare(db, actor, row, history)
             if manager and row['proposed_id']:
                 last, good, usable = _observations(db)
                 if usable and row['proposed_id'] in good['items']:
                     result.update(match=good['items'][row['proposed_id']], observation=last['id'])
             return result
-        if view == 'review':
+        if view in ('review','inventory'):
             rows = db.execute('select * from registry_projects where portal=%s order by title,id',
                               (PORTAL,)).fetchall()
             last, good, usable = _observations(db)
+            if view=='inventory':
+                return registry_discovery.dashboard(db,rows,last,good,usable,query,state)
             return dict(last=last, good=good, usable=usable, issues=compare(rows, good))
         invitations = db.execute("""select id,title,revision,owner_name from registry_projects
             where portal=%s and offered_to=%s order by updated_at desc""", (PORTAL, actor.subject)).fetchall()
@@ -218,7 +235,7 @@ def read(actor, *, view='', project='', query='', stage=''):
             and (%s='' or stage=%s) order by updated_at desc,id""",
             (PORTAL, manager, actor.subject, stage, stage)).fetchall()
         query = query.strip().casefold()
-        return dict(invitations=invitations, rows=[r for r in rows if query in
+        return dict(invitations=invitations,requests=registry_discovery.requests(db,actor),rows=[r for r in rows if query in
                     ' '.join(r[k] for k in ('title','purpose','owner_name','author_name','version')).casefold()])
 
 
@@ -246,14 +263,14 @@ def compare(rows, good):
             reasons.append('Нет в доступной выборке. Проверьте видимость')
         elif key in items:
             remote = items[key]
-            display_title = remote['title'].removeprefix('Приложение: ') if selected else remote['title']
+            display_title = remote['title'].removeprefix('Приложение: ')
             if r['title'] not in (display_title, remote['title']):
                 reasons.append('Различаются названия')
             if remote['author'] and remote['author'].casefold() != r['owner_name'].casefold():
                 reasons.append('Сверьте имена владельцев')
             # The editor's save number cannot be compared to an app release label.
-            if not selected and remote['version'] and r['version'] != remote['version']:
-                reasons.append('Отличается последняя сохранённая версия')
+            if remote.get('check_owner'):
+                reasons.append('Проверьте владельца сервера')
             if r['stage'] == 'live' and remote['status'] in ('STOPPED','ERROR'):
                 reasons.append('Проверьте доступность сервера')
             if r['stage'] == 'archive' and remote['status'] == 'RUNNING':

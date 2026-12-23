@@ -7,13 +7,14 @@ from uuid import uuid4
 
 import psycopg
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from gateway_mcp.config import public_url
 from gateway_mcp.routes.admin_ui import admin_shell
 from gateway_mcp.routes.platforma_onboarding import COOKIE, _cookie, _csrf, _hidden
 from gateway_mcp.services import application_registry as svc, corporate_access
 from gateway_mcp.services.auth import auth_enabled
+from gateway_mcp.services import registry_discovery as discovery, registry_guide
 from gateway_mcp.web import web_actor
 
 PATH = '/platforma/applications'
@@ -43,6 +44,19 @@ CSS = """<style>
 .r-kicker{font-weight:700;color:var(--ak-blue);font-size:12px;letter-spacing:.1em;text-transform:uppercase}
 .reg a:focus-visible,.reg button:focus-visible{outline:3px solid #e08b14;outline-offset:3px}
 @media(max-width:600px){.r-card{padding:16px}.reg .r-nav{gap:15px}.reg .r-nav a{font-size:14px}}
+.reg .r-overview,.reg .r-request{background:linear-gradient(120deg,#f3f8ff,#fff 85%);border-color:#cddff8}
+.r-numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.r-numbers>div{background:white;border:1px solid var(--ak-rule);border-radius:13px;display:grid;gap:3px;padding:14px}
+.r-numbers strong{font-size:30px;color:var(--ak-blue);line-height:1.15}.r-numbers b{font-size:15px}
+.r-numbers>div:last-child strong{color:#955507}.r-facets{display:flex;flex-wrap:wrap;gap:8px}
+.reg .r-facets a{line-height:1.2;padding:8px 13px;border:1px solid var(--ak-rule);border-radius:20px;text-decoration:none;background:white;color:var(--ak-note);font-size:14px}
+.reg .r-facets a[aria-current]{background:var(--ak-ink);color:white}.reg .r-hit{gap:12px}
+.reg .r-request form:last-child button{background:white;color:var(--ak-blue);border:1px solid #c5d5ef}
+.reg .r-request .r-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.reg .r-hit form button{background:#edf4ff;color:#174eaa;border:0}
+.reg .r-hit details form button{background:var(--ak-blue);color:white}
+.reg .r-guide textarea[readonly]{line-height:1.55;background:#f8faff}
+@media(max-width:780px){.r-numbers{grid-template-columns:repeat(2,1fr)}.r-numbers>div{padding:10px}}
 </style>"""
 
 
@@ -107,8 +121,119 @@ def edit(actor, token, row=None):
     return form(token, 'create', None, 'Зарегистрировать приложение', body)
 
 
+BUCKETS = {'':'Все записи', 'new':'Новые', 'signals':'По сохранениям', 'waiting':'Ждём ответа',
+           'review':'На проверке', 'linked':'Привязаны', 'missing':'Пропали из списка', 'ignored':'Отложены'}
+
+
+def inventory(data,token,query,state):
+    stats = data['stats']
+    title = ('Сверка завершена' if data['active'] else 'Подтверждение приостановлено')
+    status = (when(data['good']['observed_at']) if data['good'] and data['good']['source']=='vibecode:inventory'
+              else 'Расширенная сверка ещё не завершена')
+    out = f"""<section class="r-card r-overview"><div class="r-pair"><h2>Что нашёл Вайбкод</h2>
+      <span class="r-pill {'r-ok' if data['active'] else 'r-wait'}">{title}</span></div>
+      <small>Последние полные данные · {status}</small><div class="r-numbers">"""
+    for key,label,description in [('apps','В витрине','Есть ID приложения'),('linked','Привязаны','Связь подтверждена'),
+             ('bucket_new','Новые','Ждут назначения'),('bucket_signals','По сохранениям','Отдельные записи')]:
+        out+=f'<div><strong>{stats[key]}</strong><b>{label}</b><small>{description}</small></div>'
+    out+=f"""</div><p>Для {stats['matched']} приложений удалось сопоставить сервер. Сохранения проверяйте отдельно, среди них бывают дубли.
+      Закрытые проекты без сохранений могут отсутствовать в обоих списках.</p></section>"""
+    if not data['active']:
+        last=data['last']
+        message='Нет свежей полной выборки. Проверьте запуск расширенной сверки.'
+        if last and last['outcome']!='ok':
+            message+=' Последняя попытка · '+when(last['observed_at'])+' · '+e(last['outcome'])
+        out+='<section class="r-card r-notice"><p>'+message+'</p></section>'
+    out+=f"""<form action="{PATH}" class="r-filter" method="get">
+        <input type="hidden" name="view" value="inventory">
+        <input type="hidden" name="state" value="{e(state)}">
+        <input aria-label="Поиск находок" name="q" type="search" maxlength="120" value="{e(query)}"
+         placeholder="Название, владелец или ID"><button>Найти</button>
+        <a href="{url(view='inventory')}">Сбросить</a></form><nav class="r-facets">"""
+    for key,name in BUCKETS.items():
+        total=stats['bucket_'+key] if key else sum(stats['bucket_'+k] for k in BUCKETS if k)
+        active=' aria-current="page"' if key==state else ''
+        out+=f'<a href="{url(view="inventory",state=key,q=query)}"{active}>{name} · {total}</a>'
+    out+='</nav>'
+    if not data['entries']:
+        out+='<section class="r-card"><h2>Здесь пока нет записей</h2><p>Проверьте фильтр и время последней сверки.</p></section>'
+    order=['review','new','waiting','signals','missing','linked','ignored']
+    events={'invite':'Запрос авторства','claim':'Авторство подтверждено','reject':'Отказ сотрудника',
+            'withdraw':'Запрос отозван','ignore':'Отложено','restore':'Возвращено','found':'Обнаружено',
+            'missing':'Нет в выборке','changed':'Изменились сведения','returned':'Снова доступно'}
+    if data['events']:
+        out+='<details class="r-card"><summary>Последние события</summary>'
+        for ev in data['events']:
+            who='Сервис' if ev['actor_subject']=='registry-sync' else '№ '+e(ev['actor_subject'].split(':')[-1])
+            target=' → № '+e(ev['recipient'].split(':')[-1]) if ev['recipient'] else ''
+            out+=f'<p>{when(ev["recorded_at"])} · {who}{target} · {events.get(ev["action"],"Изменение")} · {e(ev["title"])}</p>'
+        out+='</details>'
+    out+='<div class="r-grid">'
+    for r in sorted(data['entries'],key=lambda x:order.index(x['bucket'])):
+        key=r['bucket']
+        tag='r-ok' if key=='linked' else 'r-ready' if key=='new' else 'r-wait'
+        out+=f"""<article class="r-card r-hit"><div class="r-pair"><span class="r-kicker">{discovery.KINDS[r['kind']]}</span>
+            <span class="r-pill {tag}">{BUCKETS[key]}</span></div><h2>{e(r['title'])}</h2>
+            <div><small>Владелец по данным источника</small><br><strong>{e(r['reported_owner'] or 'Не указан')}</strong></div>
+            <small>Последний раз видели · {when(r['seen_at'])}</small>
+            <details><summary>Сведения источника</summary><p>{discovery.KINDS[r['kind']]} · ID <code>{e(r['external_id'])}</code>
+            <br>Впервые замечено · {when(r['first_seen'])}</p></details>"""
+        if key=='signals':
+            out+='<p>Возможное совпадение. Проверьте, есть ли действующая карточка. ID приложения не подтверждён.</p>'
+        for warning in r['warnings']:
+            out+='<p>'+e(warning)+'</p>'
+        for p in r['related']:
+            out+=f'<a href="{url(id=str(p["id"]))}">Открыть карточку · {e(p["title"])}</a>'
+        if r['recipient']:
+            out+=form(token,'withdraw',r,'Отозвать запрос',check('Отозвать запрос у сотрудника № '+r['recipient'].split(':')[-1]))
+        elif r['dismissed']:
+            out+=form(token,'restore',r,'Вернуть в работу',_hidden('confirm','yes'))
+        elif not r['related']:
+            if data['active'] and r['visible']:
+                out+='<details class="r-meta"><summary>Запросить подтверждение</summary>'+form(token,'invite',r,
+                    'Показать сотруднику','<label>Номер сотрудника в Битрикс24<input name="recipient" inputmode="numeric" required></label>'+
+                    check('Проверил сотрудника. Ему можно показать название в личном кабинете.'))+'</details>'
+            out+=form(token,'ignore',r,'Отложить',_hidden('confirm','yes'))
+        out+='</article>'
+    return out+'</div>'
+
+
+def request_card(r,token):
+    warning='Администратор затем сверит ID.' if r['kind']=='app' else 'Найдено сохранение. Позже потребуется уточнить ID приложения.'
+    return f"""<section class="r-card r-request"><span class="r-kicker">Запрос от администратора</span>
+      <h2>{e(r['title'])}</h2><p>Если вы автор, заполните поля и подтвердите создание карточки. {warning}
+      Права в Вайбкоде сохранятся.</p>"""+form(token,'claim',r,
+        'Подтвердить авторство',f"""<label>Для кого и какую задачу решает
+        <textarea name="purpose" rows="2" required maxlength="1200"></textarea></label>
+        <div class="r-grid"><label>Версия продукта<input name="version" required maxlength="40"></label>
+        <label>Этап<select name="stage">{options(svc.STAGES,'draft')}</select></label>
+        <label>Как создавали<select name="origin">{options(svc.ORIGINS,'unknown')}</select></label></div>"""+
+        check('Я автор и беру ответственность за эту карточку.'))+form(token,'reject',r,'Это не моё приложение',
+        _hidden('confirm','yes'))+'</section>'
+
+
+def guide(row,data,token):
+    text='<section class="r-card r-guide"><div class="r-pair"><h2>Инструкция для коллег</h2><span class="r-pill r-ready">Черновик</span></div>'
+    if 'markdown' in data:
+        text+=f"""<p>«Документация приложений Акметрон» · {e(data['skill_version'])}. Черновик составлен по карточке и истории.
+          Код приложения не проверялся. Публикации в БЗ не было.</p>"""
+        if data['stale']:
+            text+='<p class="r-pill r-wait">Карточка изменилась. Перепроверьте инструкцию и сохраните её заново.</p>'
+        if data['missing']:
+            text+='<small>Осталось заполнить · '+e(' · '.join(data['missing']))+'</small>'
+        text+='<textarea readonly aria-label="Черновик Markdown" rows="12">'+e(data['markdown'])+'</textarea>'
+        text+=f'<a href="{url(id=str(row["id"]),download="guide",revision=row["revision"])}">Скачать черновик (.md)</a>'
+    else:
+        text+='<p>Шаблон навыка недоступен. Можно сохранить сведения и вернуться к черновику после восстановления доступа.</p>'
+    fields=''.join(f'<label>{e(label)}<textarea rows="2" name="{key}" maxlength="480">{e(data["notes"].get(key,""))}</textarea></label>'
+                   for key,label in registry_guide.FIELDS.items())
+    notice='Сохранение отменит предложение о передаче. ' if row['offered_to'] else ''
+    return text+'<details><summary>Дополнить инструкцию</summary><p>'+notice+'Не добавляйте пароли, ключи и данные клиентов.</p>'+form(
+        token,'guide',row,'Сохранить сведения','<div class="r-grid">'+fields+'</div>')+'</details></section>'
+
+
 def listing(data, query, stage, token):
-    result = ''
+    result = ''.join(request_card(r,token) for r in data.get('requests',()))
     for r in data['invitations']:
         result += (f'<section class="r-card r-notice"><h2>{e(r["title"])}</h2><p>{e(r["owner_name"])} предлагает '
                    'передать вам карточку. Проверьте проект с владельцем. Права в Вайбкоде останутся прежними.</p>'
@@ -119,6 +244,8 @@ def listing(data, query, stage, token):
     <select aria-label="Этап работы" name="stage"><option value="">Все этапы</option>{options(svc.STAGES,stage)}</select>
     <button>Найти</button><a href="{PATH}">Сбросить</a></form>"""
     rows = data['rows']
+    if not rows and data.get('requests') and not query and not stage:
+        return result
     if not rows:
         prompt = ('Измените запрос или сбросьте фильтр.' if query or stage else
                   'Добавьте первое приложение. Достаточно названия, назначения и версии. ID можно указать позже.')
@@ -159,6 +286,8 @@ def detail(actor, data, token):
         <small>Вайбкод · {e(r['linked_id'] or r['proposed_id'] or 'ID не указан')} · {'связь подтверждена' if r['linked_id'] else 'связь не подтверждена'}</small>
         <small>Номер карточки · {r['id']}</small></section>"""
     if actor.subject == r['owner_subject']:
+        if 'guide' in data:
+            result += guide(r,data['guide'],token)
         result += '<details class="r-card"><summary>Изменить карточку</summary>'+edit(actor,token,r)+'</details>'
         if r['offered_to']:
             transfer = form(token,'cancel',r,'Отозвать предложение',
@@ -226,14 +355,14 @@ def review(data):
     return text
 
 
-def page(actor, view, project, query, stage, data, token):
+def page(actor, view, project, query, stage, data, token, state=''):
     manager = svc.admin(actor)
     note = 'Все карточки компании' if manager else 'Ваши приложения и предложения о передаче'
     body = f"""<div class="r-bar"><div><span class="r-kicker">Реестр компании</span><h1>Приложения</h1>
     <p>{note}</p></div><a class="button" href="{url(view='new')}">+ Добавить приложение</a></div>"""
     tabs = [('', 'Все карточки' if manager else 'Мои карточки')]
     if manager:
-        tabs.append(('review', 'Сверка с Вайбкодом'))
+        tabs.extend([('inventory','Обнаруженные приложения'),('review', 'Сверка с Вайбкодом')])
     body += '<nav class="r-nav">' + ''.join(
         '<a href="'+(url(view=v) if v else PATH)+'"'+(' aria-current="page"' if v==view and not project else '')+'>'+name+'</a>'
         for v,name in tabs)+'</nav>'
@@ -243,6 +372,8 @@ def page(actor, view, project, query, stage, data, token):
         body += '<section class="r-card"><h2>Новое приложение</h2>'+edit(actor,token)+'</section>'
     elif view == 'review':
         body += review(data)
+    elif view == 'inventory':
+        body += inventory(data,token,query,state)
     else:
         body += listing(data,query,stage,token)
     return admin_shell(title='Приложения',active='applications',actor=actor,extra_head=CSS,
@@ -283,14 +414,28 @@ async def handle(request: Request):
         if request.method == 'POST':
             action = await _payload(request,actor)
             key = await to_thread(svc.submit,actor,action)
+            if action['action'] in ('invite','withdraw','ignore','restore'):
+                return RedirectResponse(PATH+'?view=inventory',303,headers=HEADERS)
             return RedirectResponse(PATH+'?id='+str(key) if key else PATH,303,headers=HEADERS)
         p = request.query_params
         view, project, query, stage = (p.get(k,'') for k in ('view','id','q','stage'))
-        if view and project:
+        state=p.get('state','')
+        if state not in BUCKETS or (view and project):
             raise ValueError
-        data = await to_thread(svc.read,actor,view=view,project=project,query=query,stage=stage)
+        data = await to_thread(svc.read,actor,view=view,project=project,query=query,stage=stage,state=state)
+        if 'download' in p:
+            if p['download']!='guide' or not project:
+                raise ValueError
+            row=data['row']
+            if actor.subject!=row['owner_subject'] or 'markdown' not in data.get('guide',{}):
+                raise PermissionError
+            if p.get('revision')!=str(row['revision']):
+                raise svc.Conflict
+            filename=f"application-{row['id']}-r{row['revision']}.md"
+            return Response(data['guide']['markdown']+'\n',media_type='text/markdown; charset=utf-8',
+                            headers={**HEADERS,'Content-Disposition':f'attachment; filename="{filename}"'})
         token = _csrf(request,actor)
-        return _cookie(HTMLResponse(page(actor,view,project,query,stage,data,token),headers=HEADERS),token)
+        return _cookie(HTMLResponse(page(actor,view,project,query,stage,data,token,state),headers=HEADERS),token)
     except PermissionError:
         message,status = 'Нет доступа. Откройте Платформу под своей учётной записью Битрикс24.',403
     except svc.Conflict:

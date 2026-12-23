@@ -85,7 +85,68 @@ def _selected(client):
     return result
 
 
-def collect(client, expected_owner, *, pinned=False, selected=False, names=None):
+def _pages(client, scope, deadline):
+    sources = scope == 'sources'
+    path, params = ('/me/sources', {}) if sources else ('/applications', {'scope':scope})
+    total = limit = None
+    received = 0
+    for page in range(1, MAX_PAGES + 1):
+        if time.monotonic() > deadline:
+            raise Rejected('timeout')
+        batch = _get(client, path, page=page, limit=100, **params)
+        if page == 1:
+            total, limit = batch['total'], batch['limit']
+        rows = batch['data']
+        if (any(type(batch[k]) is not int for k in ('total','page','limit'))
+                or total < 0 or not 1 <= limit <= 100 or batch['page'] != page or batch['limit'] != limit
+                or batch['total'] != total or batch.get('truncated', False if sources else None) is not False
+                or not isinstance(rows, list) or len(rows) != min(limit, total - received)):
+            raise Rejected('incomplete')
+        yield from rows
+        received += len(rows)
+        if received == total:
+            return
+    raise Rejected('incomplete')
+
+
+def _signals(client, items, deadline):
+    # A row's app.id may refer to a legacy key, even if kind == server.
+    # Only the typed ownerKey identifies a source. Never follow URLs from these records.
+    by_server = {}
+    for value in items.values():
+        if value['server_id']:
+            by_server.setdefault(value['server_id'], []).append(value)
+    seen, signals = set(), {}
+    for row in _pages(client, 'sources', deadline):
+        kind = row['kind']
+        key = registry.stable_id(row['ownerKey'])
+        if kind not in ('server', 'legacy-app') or (kind, key) in seen:
+            raise Rejected('source_identity')
+        seen.add((kind, key))
+        details = row['server' if kind == 'server' else 'app']
+        if details['id'] != key:
+            raise Rejected('source_identity')
+        if kind == 'server':
+            if type(details.get('deleted')) is not bool:
+                raise Rejected('source_state')
+            if details['deleted']:
+                continue
+        owner = (row.get('user') or {}).get('name')
+        author = registry.label(owner, 200) if owner else ''
+        matches = by_server.get(key, []) if kind == 'server' else []
+        if matches:
+            for entry in matches:
+                entry['server_match'] = True
+                entry['check_owner'] = bool(len(matches) > 1 or (author and author.casefold() != entry['author'].casefold()))
+            continue
+        signals[kind,key] = {'title':registry.label(row['title'],240), 'author':author,
+                             'server_id':key if kind == 'server' else None}
+    return signals
+
+
+def collect(client, expected_owner, *, pinned=False, selected=False, names=None, inventory=False):
+    if inventory and (not pinned or selected or names is not None):
+        raise Rejected('configuration')
     me = _get(client, '/me')['data']
     uid = me['owner']['userId']
     if (me.get('type') != 'personal' or me.get('portal') != registry.PORTAL
@@ -104,30 +165,18 @@ def collect(client, expected_owner, *, pinned=False, selected=False, names=None)
     items = {}
     deadline = time.monotonic() + 90
     for scope in (('mine',) if names is not None else ('mine', 'shared')):
-        total = limit = None
-        received = 0
-        for page in range(1, MAX_PAGES + 1):
-            if time.monotonic() > deadline:
-                raise Rejected('timeout')
-            batch = _get(client, '/applications', scope=scope, page=page, limit=100)
-            if page == 1:
-                total, limit = batch['total'], batch['limit']
-            rows = batch['data']
-            if (any(type(batch[k]) is not int for k in ('total','page','limit'))
-                    or not 1 <= limit <= 100 or batch['page'] != page or batch['limit'] != limit
-                    or batch['total'] != total or batch.get('truncated') is not False
-                    or not isinstance(rows, list) or len(rows) != min(limit, total - received)):
-                raise Rejected('incomplete')
-            for item in rows:
-                key, value = _project(item, scope)
-                if key in items:
-                    raise Rejected('duplicate')
-                items[key] = value
-            received += len(rows)
-            if received == total:
-                break
-        else:
-            raise Rejected('incomplete')
+        for item in _pages(client, scope, deadline):
+            key, value = _project(item, scope)
+            if key in items:
+                raise Rejected('duplicate')
+            if inventory:
+                server, source = item.get('server') or {}, item.get('sources') or {}
+                value.update(server_id=registry.stable_id(server['id']) if server else None,
+                             saved_at=_instant(source.get('latestSavedAt')),
+                             deployed_at=_instant(server.get('lastDeployedAt')))
+            items[key] = value
+    if inventory:
+        return items, _signals(client, items, deadline)
     if names is not None:
         matches = {}
         for title in names:
@@ -140,7 +189,7 @@ def collect(client, expected_owner, *, pinned=False, selected=False, names=None)
     return items
 
 
-def _fetch(*, selected=False, names=None):
+def _fetch(*, selected=False, names=None, inventory=False):
     path = Path(os.environ.get('REGISTRY_VIBE_KEY_FILE', ''))
     owner = os.environ.get('GATEWAY_BITRIX_OWNER_USER_ID', '')
     if selected:
@@ -157,11 +206,16 @@ def _fetch(*, selected=False, names=None):
         raise Rejected('identity')
     with httpx.Client(headers={'X-Api-Key': key}, timeout=10, trust_env=False,
                       follow_redirects=False) as client:
-        return collect(client, owner, pinned=bool(pin), selected=selected, names=names)
+        return collect(client, owner, pinned=bool(pin), selected=selected, names=names, inventory=inventory)
 
 
-def once(*, selected=False):
+def once(*, selected=False, inventory=False):
+    from gateway_mcp.services import registry_discovery as discovery
     source = 'vibecode:selected' if selected else 'vibecode:mine+shared'
+    if inventory:
+        if selected:
+            raise Rejected('configuration')
+        source = discovery.SOURCE
     with migrations.connect() as db:
         # Worker lock is separate from the short publication lock taken by the UI.
         if not db.execute("select pg_try_advisory_xact_lock(hashtextextended('registry-read',0)) as ok").fetchone()['ok']:
@@ -170,7 +224,10 @@ def once(*, selected=False):
         try:
             if not selected and 'REGISTRY_VIBE_APP_IDS' in os.environ:
                 raise Rejected('configuration')
-            items = _fetch(selected=True) if selected else _fetch()
+            if inventory:
+                items, signals = _fetch(inventory=True)
+            else:
+                items = _fetch(selected=True) if selected else _fetch()
             outcome = 'ok'
         except Rejected as error:
             outcome = str(error)
@@ -181,6 +238,8 @@ def once(*, selected=False):
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             outcome = 'response'
         db.execute("select pg_advisory_xact_lock(hashtextextended('registry-snapshot',0))")
+        if inventory and outcome == 'ok':
+            discovery.reconcile(db, items, signals)
         db.execute('insert into registry_observations (portal,source,outcome,items) values (%s,%s,%s,%s)',
                    (registry.PORTAL, source, outcome, Jsonb(items) if items is not None else None))
         db.execute("""delete from registry_observations where portal=%s and id not in
@@ -190,7 +249,9 @@ def once(*, selected=False):
         return {'outcome':outcome, 'count':len(items) if items is not None else None}
 
 
-def run(minutes, *, selected=False, names=None):
+def run(minutes, *, selected=False, names=None, inventory=False):
+    if inventory and (selected or names is not None):
+        raise Rejected('configuration')
     if names is not None:
         try:
             if minutes or selected:
@@ -206,7 +267,7 @@ def run(minutes, *, selected=False, names=None):
         return 0
     while True:
         try:
-            result = once(selected=selected)
+            result = once(inventory=True) if inventory else once(selected=selected)
         except Exception:
             # Do not expose HTTP bodies, headers, database URLs or connection errors to stdout.
             result = {'outcome':'internal_error'}

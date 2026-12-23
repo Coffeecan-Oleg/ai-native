@@ -120,6 +120,7 @@ class Sync(unittest.TestCase):
         items[key]['status']='STOPPED'
         row=dict(proposed_id=key,linked_id=key,title='Сводка',owner_name='Другой',stage='live',version='v3')
         issues=svc.compare([row],dict(items=items))
-        self.assertEqual(len(issues[0][-1]),4)
+        self.assertEqual(len(issues[0][-1]),3)
+        self.assertNotIn('Отличается последняя сохранённая версия',issues[0][-1])
         self.assertEqual(len(svc.compare([row],dict(items={}))),1)
         self.assertFalse(svc.compare([row],None))

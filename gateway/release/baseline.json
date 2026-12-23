@@ -33,9 +33,9 @@
       "size": 1644
     },
     "cli.py": {
-      "sha256": "597a011556ab5b60d7eb3aec69364888f4c83887f32ff8436b2b6b842810c04c",
-      "lf_sha256": "597a011556ab5b60d7eb3aec69364888f4c83887f32ff8436b2b6b842810c04c",
-      "size": 4256
+      "sha256": "54d0b2ba691935d1760bed8c0059284f792c1dbaa3834f7259e588acec3cc0d5",
+      "lf_sha256": "54d0b2ba691935d1760bed8c0059284f792c1dbaa3834f7259e588acec3cc0d5",
+      "size": 4416
     },
     "config.py": {
       "sha256": "bfc0ff5540ce199d3cf340c356937ef79e1082385ef57981f4ca5d7c7bb1a27b",
@@ -1168,19 +1168,19 @@
       "size": 3383
     },
     "routes/application_registry.py": {
-      "sha256": "fd39350396b0fab7c602645f2c49cc333a9456779813e4b1394339439dbd5ccb",
-      "lf_sha256": "fd39350396b0fab7c602645f2c49cc333a9456779813e4b1394339439dbd5ccb",
-      "size": 21236
+      "sha256": "0c48928d1c1d5d7aa2e97643ec8f471f6f0a104765508a7f993014e73292e24f",
+      "lf_sha256": "0c48928d1c1d5d7aa2e97643ec8f471f6f0a104765508a7f993014e73292e24f",
+      "size": 33883
     },
     "services/application_registry.py": {
-      "sha256": "717342428711e43ad8ae0f0fd35720f8e71f4a8ca53cc826b53bd3ca9838d92c",
-      "lf_sha256": "717342428711e43ad8ae0f0fd35720f8e71f4a8ca53cc826b53bd3ca9838d92c",
-      "size": 13680
+      "sha256": "4f8f8de23df91946baf7da0f5500a2d068631b5fb1b151678288d594cbd24e22",
+      "lf_sha256": "4f8f8de23df91946baf7da0f5500a2d068631b5fb1b151678288d594cbd24e22",
+      "size": 14665
     },
     "services/registry_sync.py": {
-      "sha256": "58af09f4d498ba548beba3e0bb957e59dda501ebb24a4ebe5c9caaabe239246a",
-      "lf_sha256": "58af09f4d498ba548beba3e0bb957e59dda501ebb24a4ebe5c9caaabe239246a",
-      "size": 9202
+      "sha256": "d5d2288ef598e657ec600524ae9bc42cbff2943e5daa68e488c37b418a37cf8e",
+      "lf_sha256": "d5d2288ef598e657ec600524ae9bc42cbff2943e5daa68e488c37b418a37cf8e",
+      "size": 12092
     },
     "services/skill_intents.py": {
       "sha256": "f0a3599a1a3ea21fe38360d69d20a3390b17db665ee39e4e82fb40f4a045da8a",
@@ -1196,6 +1196,16 @@
       "sha256": "c6267f50736d38d8016809807ee2a3a69d9a5aa5d0ff2c678416ce71d5d57e16",
       "lf_sha256": "c6267f50736d38d8016809807ee2a3a69d9a5aa5d0ff2c678416ce71d5d57e16",
       "size": 10654
+    },
+    "services/registry_discovery.py": {
+      "sha256": "0c5376e08a2889b9b2457acd0c252eb6dd7138f9f094e312a0c8491685fb5430",
+      "lf_sha256": "0c5376e08a2889b9b2457acd0c252eb6dd7138f9f094e312a0c8491685fb5430",
+      "size": 8242
+    },
+    "services/registry_guide.py": {
+      "sha256": "77f9879f170b73d4dfe8bf3d330ff0b432dbfc82cd2d30127ae34ff8bbac6bb4",
+      "lf_sha256": "77f9879f170b73d4dfe8bf3d330ff0b432dbfc82cd2d30127ae34ff8bbac6bb4",
+      "size": 5840
     }
   },
   "private_mounts_excluded": [
@@ -1281,7 +1291,7 @@
     "x-wr-timezone": "2.0.1",
     "yarl": "1.24.5"
   },
-  "migration_count": 33,
+  "migration_count": 34,
   "root_configs": [
     "gateway-tools.json",
     "gateway-policy.json",
@@ -1310,7 +1320,9 @@
     "cli.py",
     "routes/application_registry.py",
     "services/application_registry.py",
-    "services/registry_sync.py"
+    "services/registry_sync.py",
+    "services/registry_discovery.py",
+    "services/registry_guide.py"
   ],
   "comparison_production_image": "sha256:25a4f103d6a1d871436483a8a65c1612b881791b8ab2a8102e495c5335433ab3"
 }
