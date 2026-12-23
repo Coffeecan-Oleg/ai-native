@@ -34,15 +34,17 @@ def list_skills(actor=None):
 
 
 def ranked_skills(rows, query, *, match_author=False):
+    from gateway_mcp.services import skill_intents
     from gateway_mcp.services.employee_tasks import scenario_for, task_words
     from gateway_mcp.services.text_search import SearchQuery
     question = SearchQuery(query)
     words = task_words(question)
+    hints = skill_intents.intents(question)
     results = []
     for skill in rows:
         if skill.get('publication_state', 'published') != 'published':
             continue
-        score, _ = question.match(skill['name'] + '\n' + skill['title'], skill['description'])
+        score = skill_intents.score(question, skill, hints)
         if match_author:
             # Browser search preserves literal substrings including the visible author.
             attrs = (skill['title'], skill['name'], skill['description'], str(skill.get('author', '')))
