@@ -29,6 +29,7 @@ def register_corporate_skill_tools(mcp):
         Получишь все доступные названия и их точное количество. Сгруппируй по рабочим задачам,
         приведи пример запроса. Для полного перечня перечисли каждое название.
         Для конкретной задачи передай её текст в query (limit ограничивает только поиск).
+        Если есть clarification, задай один вопрос с предложенными вариантами и дождись выбора.
         view="manifest" сохраняет технический формат с ID и, без query, файлами.
         Выбранный навык можно прочитать через gateway_corporate_skill_read по уникальному названию.
         """
@@ -45,7 +46,12 @@ def register_corporate_skill_tools(mcp):
                       if row.get('publication_state', 'published') == 'published']
             if not searching:
                 titles.sort(key=str.casefold)
-            return {'count': len(titles), 'titles': titles}
+            result = {'count': len(titles), 'titles': titles}
+            choice = catalogue.get('clarification')
+            if choice:
+                result['clarification'] = {**choice, 'options': [
+                    {'label': item['label'], 'title': item['title']} for item in choice['options']]}
+            return result
 
         args = {'limit': limit} if searching else {}
         if view == 'employee':
@@ -69,7 +75,10 @@ def register_corporate_skill_tools(mcp):
                 return skill_capabilities.check(actor,skill)
             result=corporate_skills.read_skill(**args,actor=actor)
             if corporate_access.enabled() and path=='SKILL.md':
+                from gateway_mcp.services.skill_outcome import checklist
                 result['capabilities']=skill_capabilities.check(actor,result['skill'])
+                if result.get('encoding') == 'utf-8' and result.get('next_offset') is None:
+                    result['result_checks'] = checklist(result['skill'])
                 result['read_receipt']=skill_activity.record_read(actor,result)
             return result
         return await perform('gateway_corporate_skill_read', {**args,'check_only':check_only}, operation)

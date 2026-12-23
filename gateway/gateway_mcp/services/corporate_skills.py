@@ -34,10 +34,11 @@ def list_skills(actor=None):
 
 
 def ranked_skills(rows, query, *, match_author=False):
-    from gateway_mcp.services import skill_intents
+    from gateway_mcp.services import skill_choice, skill_intents
     from gateway_mcp.services.employee_tasks import scenario_for, task_words
     from gateway_mcp.services.text_search import SearchQuery
     question = SearchQuery(query)
+    rows = list(rows)
     words = task_words(question)
     hints = skill_intents.intents(question)
     results = []
@@ -56,16 +57,17 @@ def ranked_skills(rows, query, *, match_author=False):
         if score:
             results.append((score, skill))
     results.sort(key=lambda row: (-row[0], row[1]['name']))
-    return [skill for _, skill in results]
+    return skill_choice.refine(question, rows, [skill for _, skill in results])
 
 
 def search_skills(actor, query, limit):
+    from gateway_mcp.services.skill_choice import clarification
     results = ranked_skills(list_skills(actor)['skills'], query)
     fields = ('name', 'title', 'description', 'version', 'origin', 'publication_state',
               'trust', 'reviewed', 'review_notice')
     hits = [{key: skill[key] for key in fields if key in skill}
             for skill in results[:max(1, min(limit, 50))]]
-    return {'ok': True, 'count': len(hits), 'skills': hits}
+    return {'ok': True, 'count': len(hits), 'skills': hits, **clarification(query, results)}
 
 
 def read_skill(skill, path='SKILL.md', offset=0, limit=16384, *, actor=None):

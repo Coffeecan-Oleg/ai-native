@@ -97,6 +97,45 @@ class SharedPublicationTests(LifecycleFixture):
         with self.assertRaises(ValueError):
             library.read(self.policy, sid)
 
+    def test_linked_instruction_delivery_checks_database_grant_and_expiry(self):
+        from time import perf_counter
+        from uuid import uuid4
+        from gateway_mcp.services import company_connector, skill_outcome
+
+        sid = self.draft(content=CONTENT + ("текст " * 2000).encode())["name"]
+        self.publish(sid)
+        key = uuid4().hex[:16]
+        def record(card, previous=""):
+            receipt = uuid4().hex
+            data = skill_outcome.delivery(key, receipt, card, previous)
+            company_connector._record(key, "company_skill_read", "ok", perf_counter(),
+                                      receipt=receipt, details={"delivery":data})
+            return receipt
+        first = library.read(self.policy, sid)
+        start = record(first)
+        self.assertEqual(first["reading"]["state"], "partial")
+        with self.assertRaises(ValueError):
+            skill_outcome.review(self.policy, key, sid, start, {})
+        last = library.read(self.policy, sid, first["next_offset"], first["version"])
+        with self.assertRaises(ValueError):
+            skill_outcome.delivery("other-key", uuid4().hex, last, start)
+        finish = record(last, start)
+        self.assertEqual(last["reading"]["state"], "complete")
+        answers = {k:"yes" for k in last["result_checks"]["criteria"]}
+        def review():
+            return skill_outcome.review(self.policy, key, sid, finish, answers)
+        self.assertEqual(review()["status"], "ready_for_review")
+        self.policy["exclude"] = [sid]
+        with self.assertRaises(PermissionError):
+            review()
+        self.policy["exclude"] = []
+        with _connect() as conn:
+            conn.execute("""UPDATE audit_events SET created_at=now()-interval '31 minutes'
+                WHERE actor_subject=%s AND payload#>>'{arguments,gateway_request_id}'=%s""",
+                         ("service:company-mcp:" + key, finish))
+        with self.assertRaises(ValueError):
+            review()
+
     def test_mcp_and_separate_audit_with_database(self):
         sid = self.draft()["name"]
         self.publish(sid)
