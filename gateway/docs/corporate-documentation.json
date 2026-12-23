@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release_status": "prepared_not_deployed",
-  "migration_count": 33,
+  "migration_count": 34,
   "active_documents": [
     "docs/application-registry.md",
     "docs/external-mcp.md",
