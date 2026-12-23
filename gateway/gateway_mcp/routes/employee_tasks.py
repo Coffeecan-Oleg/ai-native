@@ -181,11 +181,20 @@ def catalogue(rows, query, source, category, layout, *, lifecycle, activity, own
     for key,label,glyph in [('cards','Карточки','skill-library'),('list','Список','audit')]:
         body += (f'<a href="{link(layout=key)}"'+(current if layout==key else '')+'>'+icon(glyph)+label+'</a>')
     body += '</div></div>'
+    # Do not carry free-form search terms to the skill page, its logs or referer.
+    filters = {k:v for k,v in params.items() if k != 'q' and v not in ('all','cards')}
+    if query:
+        from gateway_mcp.services.skill_choice import clarification
+        choice = clarification(query, [r for r, _ in hits]).get('clarification')
+        if choice:
+            body += '<section class="ak-manage"><strong>'+escape(choice['question'])+'</strong> '
+            for option in choice['options']:
+                url = _href(CATALOG+'/view', id=option['id'], **filters)
+                body += f'<a class="button" href="{url}">'+escape(option['label'])+'</a>'
+            body += '</section>'
     if query or category != 'all' or source != 'all':
         body += '<a class="ak-clear" href="'+_href(layout=layout, section=section)+'">Сбросить фильтры</a>'
     body += f'<div class="ak-results ak-{layout}">'
-    # Do not carry free-form search terms to the skill page, its logs or referer.
-    filters = {k:v for k,v in params.items() if k != 'q' and v not in ('all','cards')}
     for row, slug in hits:
         href = _href(CATALOG+'/view', id=row['name'], **filters)
         tag = 'Встроенный'
@@ -223,8 +232,10 @@ def prompt_fields(row):
     prefix = 'Прочитай через MCP Платформы навык «'+row['title']+'» ('+row['name']+'). '
     if os.getenv('GATEWAY_COMPANY_MCP_POLICY_FILE'):
         prefix += ('В Коворк/Код для общих навыков используй коннектор «Акметрон — общие навыки» '
-                   'и его инструмент company_skill_read. Если прочитать навык не удалось, '
-                   'сообщи об этом и остановись. ')
+                   'и его инструмент company_skill_read. Дочитай все части по reading.continue_with. '
+                   'Если прочитать навык не удалось, нет reading в конце ответа, есть blocked или итоговый статус не complete, '
+                   'сообщи об этом и остановись. Проверь черновик по result_checks, перечисли пробелы. '
+                   'Если доступен company_skill_check_result, передай только отметки и числа без текста. ')
         if len(row.get('files', {})) > 1:
             prefix += ('Проверь, чего не хватает для задачи. Если нужны вложения, получи пакет через '
                        'company_skill_package по версии из ответа, собери ZIP и сверь SHA-256. '

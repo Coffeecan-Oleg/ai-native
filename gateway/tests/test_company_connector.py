@@ -213,7 +213,8 @@ class CompanyTest(unittest.TestCase):
         self.assertEqual(r.headers["cache-control"], "no-store")
         tools = r.json()["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, {"company_guide", "company_skill_read",
-                                                      "company_skill_list", "company_connection_check", "company_skill_package"})
+                                                      "company_skill_list", "company_connection_check", "company_skill_package",
+                                                      "company_skill_check_result"})
         check = next(t for t in tools if t["name"] == "company_connection_check")
         self.assertEqual(check["inputSchema"]["properties"], {})
         self.assertIn("Акметрон — общие навыки", check["description"])
@@ -221,6 +222,122 @@ class CompanyTest(unittest.TestCase):
             self.assertTrue(tool["annotations"]["readOnlyHint"])
             self.assertFalse(tool["annotations"]["destructiveHint"])
             self.assertNotIn("ctx", tool["inputSchema"]["properties"])
+
+    @staticmethod
+    def _choice_rows():
+        from gateway_mcp.services.skill_choice import LABELS
+        return [dict(name=key, title=label, description=label, origin="bundled", version="1",
+                     files={"SKILL.md": {}}) for key, label in LABELS.items()]
+
+    def test_disambiguation_after_filtering(self):
+        rows = self._choice_rows()
+        phrase = "Помоги оформить итоги встречи"
+        with patch.object(corporate_skills, "list_skills", return_value={"skills": rows}):
+            def ask(query):
+                return self.tool("company_skill_list", query=query)
+            result = ask(phrase)
+            self.assertEqual(len(result["clarification"]["options"]), 3)
+            self.assertEqual(result["clarification"]["question"].count("?"), 1)
+            self.assertNotIn("clarification", ask(""))
+            self.assertNotIn("clarification", ask("meeting-protocol"))
+            self.assertNotIn("clarification", ask("Протокол для команды"))
+            rows[1]["publication_state"] = "draft"
+            result = ask(phrase)
+            self.assertEqual(len(result["clarification"]["options"]), 2)
+            self.assertNotIn(rows[1]["title"], str(result))
+            self.policy = keys.load(self.path)
+            self.policy["exclude"] = [rows[2]["name"]]
+            self.save()
+            result = ask(phrase)
+            self.assertNotIn("clarification", result)
+            self.assertEqual([x["id"] for x in result["skills"]], ["meeting-protocol"])
+            self.assertEqual(ask("После встречи нужно письмо клиенту")["count"], 0)
+
+    def test_specific_meeting_and_sales_intents(self):
+        rows = self._choice_rows()
+        with patch.object(corporate_skills, "list_skills", return_value={"skills": rows}):
+            def ask(q):
+                return self.tool("company_skill_list", query=q)
+            self.assertEqual(len(ask("Нужен отчёт по продажам")["clarification"]["options"]), 3)
+            for i, phrase in enumerate(["После встречи нужны решения и поручения", "Итоги встречи для клиента",
+                                        "После созвона заметка для CRM", "Анализ воронки продаж",
+                                        "Отчёт по продажам с графиками", "Отчёт с прогнозом продаж"]):
+                with self.subTest(q=phrase):
+                    found = ask(phrase)
+                    self.assertNotIn("clarification", found)
+                    self.assertEqual(found["skills"][0]["id"], rows[i]["name"])
+            for phrase in ("Приглашение на встречу", "Перенос встречи", "Итоги встречи ИНН 123",
+                           "Отчёт по продажам и отклонения от плана"):
+                self.assertNotIn("clarification", ask(phrase))
+        self.assertNotIn("Итоги встречи", str(self.events))
+
+    def test_employee_catalogue_does_not_restore_hidden_alternatives(self):
+        from gateway_mcp.routes.employee_tasks import catalogue
+        rows = self._choice_rows()
+        def render():
+            return catalogue(rows, "Итоги встречи", "all", "all", "cards",
+                             lifecycle=False, activity=False, owner=False)
+        self.assertIn("Что подготовить по итогам встречи?", render())
+        rows[0]["publication_state"] = "archived"
+        self.assertNotIn("meeting-protocol", render())
+        rows[1]["publication_state"] = "draft"
+        self.assertNotIn("Что подготовить по итогам встречи?", render())
+
+    def test_protocol_check_is_a_report_not_a_proof_of_execution(self):
+        from gateway_mcp.services import skill_outcome as outcome
+        args = dict(skill="meeting-protocol", read_request_id="1" * 32,
+                    answers={k:"yes" for k in outcome.CHECKS["meeting-protocol"]}, source_tasks=2,
+                    draft_tasks=2, source_questions=1, draft_questions=1, source_undated=1, draft_undated=1)
+        tool = "company_skill_check_result"
+        with patch.object(outcome, "_verify", return_value="1" * 32):
+            result = self.tool(tool, **args)
+            self.assertEqual(result["status"], "ready_for_review")
+            self.assertFalse(result["employee_approved"])
+            self.assertFalse(result["execution_confirmed"])
+            for changed in ({"draft_tasks":1}, {"draft_questions":0}, {"draft_undated":0},
+                            {"answers":{"owners":"no"}}):
+                self.assertEqual(self.tool(tool, **(args | changed))["status"], "revise")
+            for changed in ({"source_tasks":None}, {"answers":{}}, {"answers":{"dates":"unknown"}}):
+                self.assertEqual(self.tool(tool, **(args | changed))["status"], "incomplete")
+            for changed in ({"draft_tasks":-1}, {"draft_tasks":True}, {"answers":{"unexpected":"yes"}},
+                            {"draft_undated":3}, {"answers":{"dates":"maybe"}}):
+                call = self.post("tools/call", {"name":tool, "arguments":args | changed})
+                self.assertTrue(call.json()["result"]["isError"])
+        self.assertNotIn("answers", str(self.events))
+        self.assertNotIn("source_tasks", str(self.events))
+
+    def test_final_page_is_not_evidence_without_the_previous_receipt(self):
+        from gateway_mcp.services import skill_outcome
+        read = "company_skill_read"
+        with patch.object(corporate_skills, "read_skill", return_value={"content":"я" * 16005}):
+            first = self.tool(read, skill="meeting-protocol")
+            self.assertNotIn("result_checks", first)
+            self.assertLess(list(first).index("instruction"), list(first).index("reading"))
+            params = first["reading"]["continue_with"]
+            prev = self.events[-1]["arguments"]["delivery"]
+            last = self.tool(read, skill=first["id"], version=first["version"], offset=16000)
+            self.assertEqual(last["reading"]["state"], "unverified")
+            self.assertNotIn("result_checks", last)
+            with patch.object(skill_outcome, "_previous", return_value=prev):
+                middle = self.tool(read, **params)
+                self.assertEqual(middle["reading"]["state"], "partial")
+                skipped = self.post("tools/call", {"name": read, "arguments": params | {"offset":16000}})
+                self.assertTrue(skipped.json()["result"]["isError"])
+                with patch.object(corporate_skills, "read_skill", return_value={"content":"й" * 16005}):
+                    changed = self.post("tools/call", {"name":read, "arguments":params})
+                    self.assertTrue(changed.json()["result"]["isError"])
+        self.assertNotIn("яяя", str(self.events))
+
+    def test_blocked_package_cannot_pass_even_after_complete_text(self):
+        from gateway_mcp.services import skill_outcome as outcome
+        blocked = dict(offset=0, next_offset=None, id="a", version="1", instruction_sha256="b" * 64,
+                       total_chars=7, package={"status":"incomplete"})
+        outcome.delivery("caller", "1" * 32, blocked, "")
+        self.assertTrue(blocked["reading"]["blocked"])
+        self.assertNotIn("result_checks", blocked)
+        with patch.object(library, "read", return_value=blocked), patch.object(outcome, "_verify"):
+            with self.assertRaises(ValueError):
+                outcome.review({}, "caller", "a", "1" * 32, {})
 
     def test_check_uses_live_projection_and_only_returns_anonymous_receipt(self):
         self.headers["X-User-Id"] = "999999"
