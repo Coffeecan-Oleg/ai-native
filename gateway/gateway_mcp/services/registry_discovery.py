@@ -3,7 +3,7 @@ import re
 from collections import Counter
 from uuid import UUID, uuid4
 
-from gateway_mcp.services import application_registry as reg
+from gateway_mcp.services import application_registry as reg, registry_notices
 
 SOURCE = 'vibecode:inventory'
 ACTIONS = {'invite', 'withdraw', 'ignore', 'restore', 'claim', 'reject'}
@@ -11,8 +11,12 @@ KINDS = {'app':'Витрина', 'server':'Сервер', 'legacy-app':'Стар
 
 
 def event(db, item, action, actor=None, target=None):
-    db.execute("""insert into registry_discovery_events(discovery_id,action,actor_subject,recipient)
-        values (%s,%s,%s,%s)""", (item['id'],action,actor.subject if actor else 'registry-sync',target))
+    row = db.execute("""insert into registry_discovery_events(discovery_id,action,actor_subject,recipient)
+        values (%s,%s,%s,%s) returning event_id""",
+        (item['id'],action,actor.subject if actor else 'registry-sync',target)).fetchone()
+    if action == 'invite' and registry_notices.enabled():
+        db.execute("""insert into registry_author_notices(event_id,discovery_revision)
+                      values (%s,%s)""", (row['event_id'],item['revision'] + 1))
 
 
 def reconcile(db, apps, signals):
@@ -61,7 +65,11 @@ def requests(db, actor):
 
 
 def dashboard(db, projects, last, good, usable, query, state):
-    entries = db.execute("""select * from registry_discoveries where portal=%s
+    entries = db.execute("""select d.*, delivery.status as notice_status, delivery.retry as notice_retry
+        from registry_discoveries d left join lateral (
+        select n.status,n.attempts>0 as retry from registry_discovery_events e join registry_author_notices n using(event_id)
+        where e.discovery_id=d.id and n.discovery_revision=d.revision and e.recipient=d.recipient
+    ) delivery on true where portal=%s
         order by first_seen desc,title,id""",(reg.PORTAL,)).fetchall()
     active = bool(usable and good['source']==SOURCE)
     by_id = {p['id']:p for p in projects}
@@ -114,7 +122,8 @@ def dashboard(db, projects, last, good, usable, query, state):
     events = db.execute("""select e.action,e.recorded_at,d.title,e.actor_subject,e.recipient
         from registry_discovery_events e join registry_discoveries d on d.id=e.discovery_id
         where d.portal=%s order by e.event_id desc limit 8""",(reg.PORTAL,)).fetchall()
-    return dict(entries=result,stats=stats,active=active,last=last,good=good,events=events)
+    return dict(entries=result,stats=stats,active=active,last=last,good=good,events=events,
+                notice_channel=registry_notices.channel())
 
 
 def submit(db, actor, form):
@@ -150,6 +159,8 @@ def submit(db, actor, form):
         if r['recipient'] or not re.fullmatch('[1-9][0-9]{0,18}',form['recipient']):
             raise ValueError
         recipient = f"bitrix24:{member}:{form['recipient']}"
+        if registry_notices.enabled() and not registry_notices.allowed(recipient):
+            raise PermissionError
     elif action=='claim':
         # The trusted personal session supplies both author and responsible person.
         project = reg._create(db,actor,dict(action='create',nonce=str(uuid4()),confirm='yes',

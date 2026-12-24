@@ -198,12 +198,14 @@ def read(actor, *, view='', project='', query='', stage='', state=''):
     manager = admin(actor)
     if view in ('review','inventory') and not manager:
         raise PermissionError
-    if view not in ('', 'new', 'review','inventory') or (stage and stage not in STAGES) or len(query) > 120:
+    if view not in ('', 'new', 'review','inventory','requests') or (stage and stage not in STAGES) or len(query) > 120:
         raise ValueError
     if view == 'new':
         return {}
     with platforma_onboarding._db() as db:
         db.execute('set transaction isolation level repeatable read, read only')
+        if view == 'requests':
+            return dict(requests=registry_discovery.requests(db,actor), active=registry_discovery.current(db))
         if project:
             row = db.execute("""select * from registry_projects where portal=%s and id=%s
                 and (%s or owner_subject=%s)""", (PORTAL, UUID(project), manager, actor.subject)).fetchone()
