@@ -48,6 +48,8 @@ async def entry(request):
 
 def register_bitrix_auth_routes(server):
     identity.install_safe_access_logging()
+    from gateway_mcp.routes.skill_draft_consent import register_consent
+    register_consent(server)
 
     @server.custom_route('/auth/bitrix24/frame-client.js',methods=['GET'],include_in_schema=False)
     async def frame_client(request):
@@ -151,6 +153,11 @@ def register_bitrix_auth_routes(server):
             employee = await asyncio.to_thread(identity.complete_login,request.query_params.get('code',''),callback_member)
             actor = await asyncio.to_thread(corporate_access.fresh_actor,employee['subject'])
             if stored['flow'] == 'mcp_oauth_authorize':
+                from gateway_mcp.routes.skill_draft_consent import consent_page
+                choice = await asyncio.to_thread(consent_page, actor, stored)
+                if choice is not None:
+                    choice.delete_cookie(identity.FLOW_COOKIE, path='/')
+                    return choice
                 code = create_mcp_authorization_code(actor,stored)
                 target = build_redirect_uri_with_params(str(stored['redirect_uri']),{'code':code,'state':str(stored.get('client_state','')),'iss':__import__('gateway_mcp.services.auth',fromlist=['issuer_url']).issuer_url()})
                 response = RedirectResponse(target,status_code=303)

@@ -156,6 +156,8 @@ def supported_scopes() -> list[str]:
         ]
     from gateway_mcp.services import bitrix_identity, corporate_access
     scopes = list(DEFAULT_SUPPORTED_SCOPES)
+    if corporate_access.drafts_enabled():
+        scopes.append(corporate_access.DRAFT_SCOPE)
     if bitrix_identity.deals_enabled():
         scopes.append(corporate_access.DEAL_SCOPE)
     return scopes
@@ -546,6 +548,7 @@ def create_mcp_authorization_code(
         {
             "flow": "mcp_oauth_code",
             "actor": actor_payload(actor),
+            "draft_consent": oauth_state.get("draft_consent") is True,
             "client_id": str(oauth_state["client_id"]),
             "redirect_uri": str(oauth_state["redirect_uri"]),
             "scope": str(oauth_state.get("scope") or ""),
@@ -587,6 +590,13 @@ def exchange_mcp_authorization_code(
         groups=tuple(actor_data.get("groups") or ()),
         scopes=tuple(actor_data.get("scopes") or ()),
     )
+    # Only the one-use, browser-confirmed code may request a new delegation.
+    # Corporate access rechecks current grants and the configured client limits.
+    if payload.get("draft_consent") is True:
+        from dataclasses import replace
+        from gateway_mcp.services import corporate_access
+        if corporate_access.drafts_enabled():
+            actor = replace(actor, scope_ceiling=(*actor.scopes, corporate_access.DRAFT_SCOPE))
     requested_scopes = _validate_requested_scopes(str(payload.get("scope") or ""))
     return _issue_oauth_tokens(
         actor=actor,

@@ -76,6 +76,9 @@ def create_mcp():
     register_admin_telemetry_routes(server)
     register_platforma_onboarding_routes(server)
     from gateway_mcp.services import corporate_access
+    if corporate_access.drafts_enabled():
+        from gateway_mcp.tools.skill_drafts import register_drafts
+        register_drafts(server)
     if corporate_access.external_enabled():
         from gateway_mcp.routes.external_mcp import register_external_admin
         from gateway_mcp.tools.external_mcp import register_external_tools

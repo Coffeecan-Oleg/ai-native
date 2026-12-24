@@ -1,4 +1,4 @@
-"""Personal browser workflow. No new MCP write tools or executable resources."""
+"""Browser review and publication for both browser and personal MCP drafts."""
 from asyncio import to_thread
 from urllib.parse import parse_qs
 
@@ -23,6 +23,8 @@ def _url(**params):return ui.url(PATH,**params)
 def _form(token,row,action,label,*,review=False):
     text='<form method="post" action="'+PATH+'/action">'+_hidden('csrf',token)
     text+=_hidden('skill_id',row['skill_id'])+_hidden('revision',row['revision'])+_hidden('action',action)
+    if action=='request_changes':
+        text+='<label>Что исправить автору<textarea name="note" rows="3" maxlength="500" placeholder="Например, добавьте пример результата без данных клиента"></textarea></label><p class="small">Комментарий увидит автор в Платформе и в личном ИИ-помощнике. Не указывайте секреты и данные клиентов.</p>'
     if review:
         text+='<label class="skill-check"><input type="checkbox" name="review_ack" value="yes" required><span>Я проверил эту версию: назначение, разрешённые данные, инструменты и ссылки. Публикую её для сотрудников.</span></label>'
     return text+'<button>'+ui.e(label)+'</button></form>'
@@ -103,7 +105,7 @@ def _comparison_panel(report,skill_id):
 async def _dashboard(request,actor):
     if request.query_params:raise ValueError('Некорректный адрес.')
     rows=await to_thread(service.dashboard,actor)
-    body='<h1>Мои черновики и версии</h1><p>Автор видит свои материалы; владелец — также очередь проверки. В MCP попадают только опубликованные версии.</p><p><a class="button" href="'+ui.PATH+'/upload">Новый черновик</a> <a href="'+ui.PATH+'">Общий каталог</a></p>'
+    body='<h1>Мои черновики и версии</h1><p>Автор видит свои материалы; владелец — также очередь проверки. В общий каталог попадают только опубликованные версии.</p><p><a class="button" href="'+ui.PATH+'/upload">Новый черновик</a> <a href="'+ui.PATH+'">Общий каталог</a></p>'
     body+='<section class="panel"><div class="table-wrap"><table class="skills-table"><thead><tr><th>Название</th><th>Состояние</th><th>Версия</th><th>Автор</th><th>Действие</th></tr></thead><tbody>'
     for row in rows:
         state=service.LABELS[row['stage']]
@@ -130,6 +132,8 @@ async def _detail(request,actor):
     body+='<section class="panel"><p>Состояние: <strong>'+ui.e(service.LABELS[row['stage']])+'</strong>. Версия материала: '+ui.e(version['version'])+'.</p><p>Постоянный ID: <code>'+ui.e(skill_id)+'</code></p>'
     if row['published_revision'] is not None and row['stage'] in {'draft','review'}:
         body+='<p>В MCP остаётся прежняя опубликованная версия. Этот черновик видят только автор и владелец.</p>'
+    if not historical and data['events'] and data['events'][0]['action']=='changes_requested':
+        body+='<section class="panel"><h2>Что исправить</h2><p>'+ui.e(data['events'][0].get('note') or 'Владелец вернул навык без комментария.')+'</p></section>'
     if historical:body+='<p>Вы читаете сохранённую версию. Она не изменяется при редактировании нового черновика.</p>'
     body+='<p>Проверка владельцем — редакционное согласование, а не гарантия безопасности или правильности ответа ИИ. Сервер не запускает файлы.</p></section>'
     report=await to_thread(skill_review.inspect_snapshot,version)
@@ -163,21 +167,25 @@ async def _detail(request,actor):
         body+='<li><a href="'+ui.e(_url(id=skill_id,version=item['revision']))+'">'+ui.e(item['version'])+' · редакция '+str(item['revision'])+'</a>'+tag+'</li>'
     body+='</ul><h2>События</h2><ul>'
     labels={'draft_created':'Создан черновик','legacy_adopted':'Сохранена прежняя публикация','draft_updated':'Сохранена новая редакция','submitted':'Отправлен на проверку','changes_requested':'Возвращён в черновик','published':'Опубликован владельцем','archived':'Переведён в архив','restored':'Восстановлен из архива'}
-    for item in data['events']:body+='<li>'+ui.e(labels[item['action']])+' · '+ui.e(_time(item['created_at']))+'</li>'
+    for item in data['events']:
+        body+='<li>'+ui.e(labels[item['action']])+' · '+ui.e(_time(item['created_at']))
+        if item.get('note'):
+            body+='<p>'+ui.e(item['note'])+'</p>'
+        body+='</li>'
     body+='</ul></section>'
     return _cookie(ui._response(actor,body),token)
 
 
 async def _action(request,actor):
     raw=await ui._body(request)
-    if len(raw)>4096 or request.headers.get('content-type','').split(';')[0]!='application/x-www-form-urlencoded':raise ValueError('Неверная форма действия.')
+    if len(raw)>8192 or request.headers.get('content-type','').split(';')[0]!='application/x-www-form-urlencoded':raise ValueError('Неверная форма действия.')
     values=parse_qs(raw.decode('utf-8'),keep_blank_values=True,max_num_fields=6)
-    if set(values)-{'csrf','skill_id','revision','action','review_ack'} or not {'csrf','skill_id','revision','action'}<=set(values) or any(len(v)!=1 for v in values.values()):raise ValueError('Неверная форма действия.')
+    if set(values)-{'csrf','skill_id','revision','action','review_ack','note'} or not {'csrf','skill_id','revision','action'}<=set(values) or any(len(v)!=1 for v in values.values()):raise ValueError('Неверная форма действия.')
     form={k:v[0] for k,v in values.items()};ui._check_csrf(request,actor,form)
     if form['action']=='adopt':
         row=await to_thread(service.adopt_published,actor,skill_id=form['skill_id'],expected_revision=int(form['revision']))
     else:
-        row=await to_thread(service.transition,actor,skill_id=form['skill_id'],expected_revision=int(form['revision']),action=form['action'],bundled=ui._bundled(),review_ack=form.get('review_ack')=='yes')
+        row=await to_thread(service.transition,actor,skill_id=form['skill_id'],expected_revision=int(form['revision']),action=form['action'],bundled=ui._bundled(),review_ack=form.get('review_ack')=='yes',note=form.get('note',''))
     audit_event(event='skill_lifecycle_changed',actor=actor,system='skill-library',status='ok',arguments={'skill_id':row['skill_id'],'revision':row['revision'],'action':form['action']})
     return RedirectResponse(_url(id=row['skill_id']),status_code=303)
 
