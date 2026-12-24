@@ -278,6 +278,49 @@ class DraftProtocolTests(DraftFixture):
             headers={'origin':BASE},follow_redirects=False)
         self.assertEqual(response.status_code,303,response.text[:200])
 
+    def test_review_pulse(self):
+        from gateway_mcp.services import activity_delivery as worker
+        self.connect(self.exchange(self.decide(self.begin(),'allow')))
+        sid=self.saved()['skill_id']
+        with _connect() as conn:
+            conn.execute('truncate platforma_activity_outbox')
+            conn.execute("""update platforma_activity_settings set enabled=true,
+                categories='["skill_changes","mcp_calls"]',next_send_at=now()""")
+        self.addCleanup(self.reset_pulse)
+        self.call('submit',skill_id=sid,revision=1,confirmed=True)
+        sent=[]
+        def deliver():
+            with patch.dict(os.environ,{'GATEWAY_ACTIVITY_NOTIFICATIONS':'true'}):
+                worker.run_once(sender=lambda msg: sent.append(msg) or {'outcome':'sent','message_id':7})
+        deliver()
+        self.assertEqual(len(sent),1)
+        for part in ('[USER=3318]', '#ПроверкаНавыка', 'В очереди 1', '/platforma/skills/manage?id='+sid):
+            self.assertIn(part,sent[0])
+        self.assertNotIn('Отправка:',sent[0])
+        def view(actor):
+            self.http.cookies.set('gateway_token',auth.mint_gateway_token(actor),
+                                  domain='gateway.example.invalid',path='/')
+            page=self.http.get('/platforma/skills/manage')
+            self.assertEqual(page.status_code,200)
+            return page.text
+        self.assertNotIn('На проверке · 1',view(self.browser))
+        self.assertIn('На проверке · 1',view(self.admin))
+        self.assertIn('Проверить →',view(self.admin))
+        self.owner_action(sid,2,'request_changes',note='Добавьте пример')
+        self.assertNotIn('На проверке · 1',view(self.admin))
+        with _connect() as conn:
+            conn.execute("update platforma_activity_outbox set state='pending' where details ? 'review_revision'")
+            conn.execute("update platforma_activity_settings set next_send_at=now()")
+        deliver()
+        self.assertEqual(sum('#ПроверкаНавыка' in s for s in sent),1)
+        with _connect() as conn:
+            self.assertEqual(conn.execute("select state from platforma_activity_outbox where details ? 'review_revision'").fetchone()['state'],'cancelled')
+
+    def reset_pulse(self):
+        with _connect() as conn:
+            conn.execute("update platforma_activity_settings set enabled=false,categories='[]'")
+            conn.execute("truncate platforma_activity_outbox")
+
     def test_from_personal_login_through_feedback_and_publication(self):
         tokens=self.exchange(self.decide(self.begin(),'allow'))
         self.assertIn('skills:draft',tokens['scope'].split())

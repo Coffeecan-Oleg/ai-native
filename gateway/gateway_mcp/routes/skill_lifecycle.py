@@ -107,11 +107,20 @@ async def _dashboard(request,actor):
     rows=await to_thread(service.dashboard,actor)
     body='<h1>Мои черновики и версии</h1><p>Автор видит свои материалы; владелец — также очередь проверки. В общий каталог попадают только опубликованные версии.</p><p><a class="button" href="'+ui.PATH+'/upload">Новый черновик</a> <a href="'+ui.PATH+'">Общий каталог</a></p>'
     body+='<section class="panel"><div class="table-wrap"><table class="skills-table"><thead><tr><th>Название</th><th>Состояние</th><th>Версия</th><th>Автор</th><th>Действие</th></tr></thead><tbody>'
+    owner = onboarding.is_owner(actor)
+    if owner:
+        rows = sorted(rows, key=lambda r: (r['stage'] != 'review', r['updated_at'] if r['stage']=='review' else 0))
     for row in rows:
         state=service.LABELS[row['stage']]
         if row['published_revision'] is not None and row['stage'] in {'draft','review'}:
             state+=' · прежняя публикация доступна'
-        body+='<tr><td>'+ui.e(row['title'])+'</td><td>'+ui.e(state)+'</td><td>'+ui.e(row['version'])+'</td><td>'+ui.e(row['author_label'])+'</td><td><a href="'+ui.e(_url(id=row['skill_id']))+'">Открыть</a></td></tr>'
+        pending = owner and row['stage']=='review'
+        if pending:
+            from datetime import timezone, timedelta
+            stamp = row['updated_at'].astimezone(timezone(timedelta(hours=3))).strftime('%d.%m %H:%M')
+            state += ' · с ' + stamp + ' МСК'
+        tr = '<tr style="background:#fff5e3;color:#623400">' if pending else '<tr>'
+        body+=tr+'<td>'+ui.e(row['title'])+'</td><td>'+ui.e(state)+'</td><td>'+ui.e(row['version'])+'</td><td>'+ui.e(row['author_label'])+'</td><td><a href="'+ui.e(_url(id=row['skill_id']))+'">'+('Проверить →' if pending else 'Открыть')+'</a></td></tr>'
     body+=('</tbody></table></div></section>' if rows else '</tbody></table></div><p>Черновиков пока нет. Загрузите свой навык или откройте принадлежащий вам опубликованный навык и выберите «Управлять версиями».</p></section>')
     return ui._response(actor,body)
 

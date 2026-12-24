@@ -37,6 +37,20 @@ def admin_shell(
     nav = _navigation(active=active, is_admin=is_admin,
                       training_enabled=enabled() and (is_owner(actor) or training_reader),
                       training_reader=training_reader)
+    review_banner = ''
+    if corporate_access.enabled() and is_owner(actor):
+        from gateway_mcp.services import skill_lifecycle
+        if skill_lifecycle.enabled():
+            try:
+                pending = skill_lifecycle.review_count(actor)
+            except Exception:
+                pending = None
+            if pending != 0:
+                label = 'Проверить очередь навыков' if pending is None else f'На проверке · {pending}'
+                review_banner = ('<a href="/platforma/skills/manage" style="display:flex;flex-wrap:wrap;'
+                                 'justify-content:space-between;gap:8px;padding:14px 18px;border-radius:12px;'
+                                 'background:#fff1d6;color:#783700;border-left:5px solid #d97706">'
+                                 f'<strong>{label}</strong><span>Открыть очередь →</span></a>')
     home_url = "/admin" if training_reader or is_admin else "/notifications"
     return f"""
     <!doctype html>
@@ -263,7 +277,7 @@ def admin_shell(
           <nav class="nav desktop-nav" aria-label="Основная навигация">{nav}</nav>
           <div class="identity"><span class="identity-label">Текущая учётная запись</span><span class="identity-user">{escape(actor.display)}</span></div>
         </aside>
-        <div class="workspace"><main class="content"><div class="stack">{body}</div></main></div>
+        <div class="workspace"><main class="content"><div class="stack">{review_banner}{body}</div></main></div>
       </div>
     </body>
     </html>

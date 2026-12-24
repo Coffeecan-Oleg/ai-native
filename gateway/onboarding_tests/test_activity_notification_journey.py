@@ -129,11 +129,22 @@ class JourneyTests(unittest.TestCase):
             for revision,action in enumerate(['submit','request_changes','submit','publish'],1):
                 response=client.post('/platforma/skills/manage/action',data={'csrf':form['csrf'],'skill_id':sid,'revision':str(revision),'action':action,'review_ack':'yes'},follow_redirects=False)
                 self.assertEqual(response.status_code,303,response.text)
-        self.assertEqual(ui.store.snapshot()['counts'],{'pending':5})
-        result,first=self.deliver();self.assertEqual(result['count'],4)
-        result,second=self.deliver();self.assertEqual(result['count'],1)
+                if revision == 1:
+                    with patch.dict(os.environ, {'GATEWAY_BITRIX_OWNER_USER_ID':'1234'}):
+                        result, first = self.deliver()
+                    self.assertEqual(result['count'], 1)
+                    self.assertIn('#ПроверкаНавыка', first[0])
+                    self.assertIn('[USER=1234]', first[0])
+                    self.assertIn(form['title'], first[0])
+                    self.assertIn('/platforma/skills/manage?id='+sid, first[0])
+                    self.assertNotIn('загрузил навык', first[0])
+        self.assertEqual(ui.store.snapshot()['counts'],{'sent':1,'pending':4})
+        result,second=self.deliver()
+        self.assertEqual(result['count'],3)
+        self.assertNotIn('#ПроверкаНавыка',second[0])
+        self.assertEqual(ui.store.snapshot()['counts'],{'sent':4,'cancelled':1})
         messages='\n'.join(first+second)
-        for text in ['загрузил навык','отправил навык на проверку','вернул навык на доработку','опубликовал навык',sid]:
+        for text in ['загрузил навык','вернул навык на доработку','опубликовал навык',sid]:
             self.assertIn(text,messages)
         self.assertNotIn('PRIVATE_SKILL_BODY',messages)
         self.assertEqual(self.deliver()[1],[])

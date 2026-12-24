@@ -228,7 +228,10 @@ def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=Fals
         library._lock(cur);row=_workflow(cur,actor,skill_id,expected_revision,own_only=via_mcp)
         if action=='submit':
             if row['stage']!='draft':raise ValueError('Отправить на проверку можно только черновик.')
-            if via_mcp:
+            if not via_mcp:
+                from gateway_mcp.services.skill_packages import validate_files
+                validate_files(_snapshot(cur,skill_id,row['candidate_revision'])['files'])
+            else:
                 from gateway_mcp.services.skill_drafts import inspect_content
                 candidate = _snapshot(cur,skill_id,row['candidate_revision'])
                 inspect_content(candidate)
@@ -309,6 +312,13 @@ def readable(cur,skill_id):
         cur.execute('select stage from platforma_skill_workflows where skill_id=%s',(skill_id,))
         row=cur.fetchone()
         if row and row['stage']=='archived':raise PermissionError('Archived skill is not available through MCP')
+
+
+def review_count(actor):
+    _authorize(actor, owner=True)
+    with library._db() as conn, conn.cursor() as cur:
+        cur.execute("select count(*) as n from platforma_skill_workflows where stage='review'")
+        return cur.fetchone()['n']
 
 
 def dashboard(actor):

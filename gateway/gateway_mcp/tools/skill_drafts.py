@@ -35,6 +35,8 @@ async def _call(action, operation, **kwargs):
                         'message':'Проверьте статус черновика перед повторной попыткой.'}, error=True)
     if 'skill_id' in result:
         run.arguments['skill'] = result['skill_id']
+    if action == 'submit':
+        run.arguments['revision'] = result['revision']
     run.finish()
     return _result(result)
 
