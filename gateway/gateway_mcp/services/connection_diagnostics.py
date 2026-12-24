@@ -4,6 +4,7 @@ import secrets
 import time
 from uuid import uuid4
 
+from gateway_mcp.services.corporate_access import DRAFT_READ, DRAFT_WRITE, DRAFT_SCOPE
 from gateway_mcp.services.storage_audit import append_audit_event
 from gateway_mcp.services.storage_core import _connect, ensure_schema, postgres_enabled
 
@@ -12,6 +13,7 @@ MARK = re.compile(r"diag-([0-9]{10})-([0-9a-f]{24})\Z")
 SCOPES = re.compile(r"[A-Za-z0-9_*:.-]{1,80}\Z")
 CLIENTS = ('codex', 'claude', 'chatgpt', 'cursor', 'opencode', 'openclaw')
 TOOL_SCOPES = {
+    **dict.fromkeys(DRAFT_READ | DRAFT_WRITE, DRAFT_SCOPE),
     'gateway_access_profile':'skills:read', 'gateway_search_tools':'tools:read',
     'gateway_call_tool':'tools:call', 'gateway_corporate_skill_list':'skills:read',
     'gateway_corporate_skill_read':'skills:read', 'gateway_knowledge_space_list':'knowledge:read',

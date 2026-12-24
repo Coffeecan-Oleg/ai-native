@@ -1,4 +1,4 @@
-"""Browser-only editorial lifecycle. Draft payloads never enter the MCP library.
+"""Browser editorial lifecycle with narrowly delegated personal draft operations.
 
 The existing shared-skill tables contain only published material. New additive
 tables retain immutable content snapshots and CAS-protected workflow events.
@@ -22,9 +22,23 @@ def enabled():
     return library.enabled() and corporate_access.enabled()
 
 
-def _authorize(actor, *, owner=False):
+def _authorize(actor, *, owner=False, mcp_tool=None):
     if not enabled():
         raise PermissionError('Skill lifecycle is disabled')
+    if mcp_tool is not None:
+        if owner or not corporate_access.drafts_enabled() or mcp_tool not in (
+                corporate_access.DRAFT_READ | corporate_access.DRAFT_WRITE):
+            raise PermissionError('draft_delegation_required')
+        required = {corporate_access.DRAFT_SCOPE, 'skills:read'}
+        if (actor is None or mcp_tool not in (actor.tool_allowlist or ())
+                or not required <= set(actor.scope_ceiling or ())
+                or not required <= set(actor.scopes)):
+            raise PermissionError('draft_delegation_required')
+        fresh = corporate_access.fresh_actor(actor.subject, ceiling=actor.scope_ceiling,
+                                             tools=actor.tool_allowlist)
+        if mcp_tool not in (fresh.tool_allowlist or ()) or not required <= set(fresh.scopes):
+            raise PermissionError('draft_delegation_required')
+        return
     library.authorize(actor)
     if actor.tool_allowlist is not None:
         raise PermissionError('A personal browser session is required')
@@ -37,15 +51,19 @@ def _identifier(skill_id):
         raise ValueError('Нужен постоянный ID загруженного навыка.')
 
 
-def _workflow(cur, actor, skill_id, expected=None):
+def _workflow(cur, actor, skill_id, expected=None, *, own_only=False):
     _identifier(skill_id)
     cur.execute('select * from platforma_skill_workflows where skill_id=%s for update',(skill_id,))
     row=cur.fetchone()
+    if own_only and (row is None or row['author_subject'] != actor.subject):
+        raise PermissionError('own_draft_unavailable')
     if row is None:
         raise ValueError('Навык не найден в управлении версиями.')
-    if not onboarding.is_owner(actor) and row['author_subject']!=actor.subject:
+    if row['author_subject']!=actor.subject and not onboarding.is_owner(actor):
         raise PermissionError('Only the author and owner can read drafts')
     if expected is not None and (type(expected) is not int or row['revision']!=expected):
+        if own_only:
+            raise ValueError('Редакция изменилась. Заново запросите статус и сверьте изменения с автором.')
         raise ValueError('Версия карточки изменилась. Обновите страницу.')
     return row
 
@@ -103,9 +121,12 @@ def _insert_snapshot(cur,skill_id,revision,payload,actor):
          payload['version'],json.dumps(payload['manifest']),json.dumps(payload['files']),payload['fingerprint'],actor.subject))
 
 
-def _event(cur,row,actor,action):
-    cur.execute('insert into platforma_skill_workflow_events(skill_id,revision,actor_subject,action) values (%s,%s,%s,%s)',
+def _event(cur,row,actor,action,note=''):
+    cur.execute('insert into platforma_skill_workflow_events(skill_id,revision,actor_subject,action) values (%s,%s,%s,%s) returning id',
                 (row['skill_id'],row['revision'],actor.subject,action))
+    event_id = cur.fetchone()['id']
+    if note:
+        cur.execute('insert into platforma_skill_review_notes(event_id,note) values (%s,%s)', (event_id,note))
 
 
 def _advance(cur,row,stage,*,candidate=None,published=None):
@@ -124,8 +145,8 @@ def _check_title(cur,title,skill_id,bundled):
         raise ValueError('Такое название уже используется.')
 
 
-def create_draft(actor,*,title,filename,content,upload_key,bundled):
-    _authorize(actor)
+def create_draft(actor,*,title,filename,content,upload_key,bundled,via_mcp=False):
+    _authorize(actor, mcp_tool='gateway_skill_draft_create' if via_mcp else None)
     try:key=UUID(upload_key)
     except (ValueError,TypeError,AttributeError):raise ValueError('Обновите форму загрузки.') from None
     payload=_payload(title,library.parse_upload(filename,content))
@@ -176,29 +197,49 @@ def adopt_published(actor,*,skill_id,expected_revision):
     return row
 
 
-def update_draft(actor,*,skill_id,expected_revision,title,version,filename=None,content=None,bundled):
-    _authorize(actor)
+def update_draft(actor,*,skill_id,expected_revision,title,version,filename=None,content=None,bundled,via_mcp=False):
+    _authorize(actor, mcp_tool='gateway_skill_draft_update' if via_mcp else None)
     with library._db() as conn,conn.cursor() as cur:
-        library._lock(cur);row=_workflow(cur,actor,skill_id,expected_revision)
+        library._lock(cur);row=_workflow(cur,actor,skill_id,expected_revision,own_only=via_mcp)
+        if via_mcp and row['stage'] != 'draft':
+            raise ValueError('Можно менять только свои черновики.')
         if row['stage']=='archived':raise ValueError('Сначала восстановите навык из архива.')
         old=_snapshot(cur,skill_id,row['candidate_revision'])
         parsed=library.parse_upload(filename,content) if content is not None else {
             'version':old['version'],'description':old['description'],'manifest':old['manifest'],
             'files':{p:t.encode('utf-8') for p,t in old['files'].items()}}
         payload=_payload(title,parsed,version);_check_title(cur,payload['title'],skill_id,bundled)
+        if via_mcp and old['fingerprint'] == payload['fingerprint']:
+            raise ValueError('Нет изменений. Сохранена прежняя редакция.')
         revision=row['revision']+1
         _insert_snapshot(cur,skill_id,revision,payload,actor)
         row=_advance(cur,row,'draft',candidate=revision);_event(cur,row,actor,'draft_updated')
     return row
 
 
-def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=False):
+def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=False,note='',via_mcp=False):
     if action not in {'submit','request_changes','publish','archive','restore'}:raise ValueError('Неизвестное действие.')
-    _authorize(actor,owner=action!='submit')
+    _authorize(actor,owner=action!='submit',mcp_tool='gateway_skill_draft_submit' if via_mcp else None)
+    if (not isinstance(note, str) or len(note)>500 or (note and action!='request_changes')
+            or any(ord(char)<32 and char not in '\r\n\t' for char in note)):
+        raise ValueError('Комментарий допустим только при возврате на доработку. До 500 символов.')
+    note = note.strip()
     with library._db() as conn,conn.cursor() as cur:
-        library._lock(cur);row=_workflow(cur,actor,skill_id,expected_revision)
+        library._lock(cur);row=_workflow(cur,actor,skill_id,expected_revision,own_only=via_mcp)
         if action=='submit':
             if row['stage']!='draft':raise ValueError('Отправить на проверку можно только черновик.')
+            if via_mcp:
+                from gateway_mcp.services.skill_drafts import inspect_content
+                candidate = _snapshot(cur,skill_id,row['candidate_revision'])
+                inspect_content(candidate)
+                if row['published_revision'] is not None:
+                    previous = _snapshot(cur,skill_id,row['published_revision'])
+                    if previous['version'] == candidate['version'] and previous['fingerprint'] != candidate['fingerprint']:
+                        raise ValueError('Укажите новую версию для изменённого материала.')
+                cur.execute('select action from platforma_skill_workflow_events where skill_id=%s order by id desc limit 1',(skill_id,))
+                last = cur.fetchone()
+                if last and last['action']=='changes_requested':
+                    raise ValueError('Сначала исправьте замечания и сохраните новую редакцию.')
             row=_advance(cur,row,'review');event='submitted'
         elif action=='request_changes':
             if row['stage']!='review':raise ValueError('Навык не находится на проверке.')
@@ -243,7 +284,7 @@ def transition(actor,*,skill_id,expected_revision,action,bundled,review_ack=Fals
                 validate_files(_snapshot(cur,skill_id,row['published_revision'])['files'])
             stage='published' if row['published_revision']==row['candidate_revision'] else 'draft'
             row=_advance(cur,row,stage);event='restored'
-        _event(cur,row,actor,event)
+        _event(cur,row,actor,event,note)
     return row
 
 
@@ -294,6 +335,6 @@ def detail(actor,skill_id,version_revision=None):
         baseline=published if published is not None and published<revision else max(earlier,default=None)
         comparison_base=_snapshot(cur,skill_id,baseline) if baseline is not None else None
         comparison_kind=('published' if baseline==published else 'previous_saved') if baseline is not None else None
-        cur.execute('select revision,action,created_at from platforma_skill_workflow_events where skill_id=%s order by id desc limit 100',(skill_id,))
+        cur.execute('select e.revision,e.action,e.created_at,n.note from platforma_skill_workflow_events e left join platforma_skill_review_notes n on n.event_id=e.id where e.skill_id=%s order by e.id desc limit 100',(skill_id,))
         return {'workflow':row,'payload':payload,'versions':versions,'events':cur.fetchall(),
                 'comparison_base':comparison_base,'comparison_kind':comparison_kind}

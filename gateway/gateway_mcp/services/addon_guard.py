@@ -12,8 +12,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from gateway_mcp.services.security_guard import authorize
+from gateway_mcp.services.corporate_access import DRAFT_READ, DRAFT_WRITE
 
-READ_TOOLS = {
+READ_TOOLS = set(DRAFT_READ) | {
     "gateway_corporate_skill_list", "gateway_corporate_skill_read",
     "gateway_access_profile", "gateway_search_tools", "gateway_call_tool",
     "gateway_knowledge_space_list", "gateway_knowledge_space_get",
@@ -22,7 +23,7 @@ READ_TOOLS = {
     "gateway_external_list", "gateway_external_read",
     "gateway_memory_search", "gateway_usage_dashboard", "gateway_telemetry_skill_stats",
 }
-WRITE_TOOLS = {
+WRITE_TOOLS = set(DRAFT_WRITE) | {
     "gateway_knowledge_space_create", "gateway_knowledge_document_put",
     "gateway_memory_write", "gateway_usage_import",
     "gateway_telemetry_skill_started", "gateway_telemetry_skill_completed",
@@ -355,7 +356,9 @@ def register(server):
         try:
             # Reject a forbidden call before creating/acquiring a write lock.
             profile = check_call(actor, name, args)
-            async with write_lock(bool(os.getenv("GATEWAY_ADDON_PROFILES_FILE")) and name in WRITE_TOOLS):
+            # Editorial writes use the same PostgreSQL transaction lock as browser edits.
+            vault_write = name in WRITE_TOOLS and name not in DRAFT_WRITE
+            async with write_lock(bool(os.getenv("GATEWAY_ADDON_PROFILES_FILE")) and vault_write):
                 if name in WRITE_TOOLS:
                     profile = check_call(actor, name, args)
                 if profile and profile.get("reader_only") and name == "gateway_knowledge_space_list":

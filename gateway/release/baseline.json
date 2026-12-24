@@ -48,14 +48,14 @@
       "size": 3440
     },
     "mcp_runtime.py": {
-      "sha256": "f0c82dfc7c6afdbb7490d10faadd1dc3636e82e3c1bc25e136a9dd9ba902d0b3",
-      "lf_sha256": "f0c82dfc7c6afdbb7490d10faadd1dc3636e82e3c1bc25e136a9dd9ba902d0b3",
-      "size": 5398
+      "sha256": "3a1b499dd8a4b6a961946a5b91a517d755660e30a2ecb44d738d616759389ac8",
+      "lf_sha256": "3a1b499dd8a4b6a961946a5b91a517d755660e30a2ecb44d738d616759389ac8",
+      "size": 6249
     },
     "server.py": {
-      "sha256": "9b881e5709bb09419d920f556e12ee29a7e06b82cf6c54fdd2ce39b160fea452",
-      "lf_sha256": "9b881e5709bb09419d920f556e12ee29a7e06b82cf6c54fdd2ce39b160fea452",
-      "size": 5897
+      "sha256": "7d2db4e4624b3de44c9e058879e61e58313051b2fad79707919ed1cde82ebceb",
+      "lf_sha256": "7d2db4e4624b3de44c9e058879e61e58313051b2fad79707919ed1cde82ebceb",
+      "size": 6038
     },
     "smoke.py": {
       "sha256": "ea87dad3d1ee651ebc691a51814a5df9dc6bff4fe7e880f21d211adab55a40d5",
@@ -323,9 +323,9 @@
       "size": 4289
     },
     "routes/bitrix_auth.py": {
-      "sha256": "e6c6ff8669fe2a82bbcb3cba10b4a7e078d6f62f22726d35b86236552c011006",
-      "lf_sha256": "e6c6ff8669fe2a82bbcb3cba10b4a7e078d6f62f22726d35b86236552c011006",
-      "size": 13455
+      "sha256": "485507ac9577ac25ef437a336522aff449d13fc4e02b39813e06e7fe6f54b56e",
+      "lf_sha256": "485507ac9577ac25ef437a336522aff449d13fc4e02b39813e06e7fe6f54b56e",
+      "size": 13860
     },
     "routes/corporate_ui.py": {
       "sha256": "8b93fca76cf92ae2800009e702e7471194008266c2825ee2aaccbedfc2813f91",
@@ -398,9 +398,9 @@
       "size": 8443
     },
     "services/addon_guard.py": {
-      "sha256": "163966030b22fc2d8b9ff8285687013193b850eacaaab4f84478032e4b09df5f",
-      "lf_sha256": "163966030b22fc2d8b9ff8285687013193b850eacaaab4f84478032e4b09df5f",
-      "size": 21480
+      "sha256": "8e4899bbe4fe06e37bef50ce228fdf95b523dbbe4cb2a9c47301c2fd75219e76",
+      "lf_sha256": "8e4899bbe4fe06e37bef50ce228fdf95b523dbbe4cb2a9c47301c2fd75219e76",
+      "size": 21747
     },
     "services/admin_metrics.py": {
       "sha256": "4fb60445753ddb56da95fe79de2aae2ec2a855ca9a78e40966e8eea5fb451439",
@@ -418,9 +418,9 @@
       "size": 12541
     },
     "services/auth.py": {
-      "sha256": "a17d4bff1a47558000318b73a05199ac7dc8257cf6eb2a85e9bd55c4bc44d0a5",
-      "lf_sha256": "a17d4bff1a47558000318b73a05199ac7dc8257cf6eb2a85e9bd55c4bc44d0a5",
-      "size": 43437
+      "sha256": "163ddb88c535a4191655c72301231c0aabdae8586303b292cfd4fe543d028c27",
+      "lf_sha256": "163ddb88c535a4191655c72301231c0aabdae8586303b292cfd4fe543d028c27",
+      "size": 44045
     },
     "services/branding.py": {
       "sha256": "9a9d2ea26712ecf6ae081c582682675298cc63a72b1c443b6b7fe21e061adc9e",
@@ -713,9 +713,9 @@
       "size": 14345
     },
     "services/corporate_access.py": {
-      "sha256": "f4c68cc02ba8bacf2ec60c087c6401fe3bb32ba841c90d8bc58c52fdd1ebe561",
-      "lf_sha256": "f4c68cc02ba8bacf2ec60c087c6401fe3bb32ba841c90d8bc58c52fdd1ebe561",
-      "size": 12564
+      "sha256": "a6648bc641843451dfe0e73001437aae66a528262ba60ad391d24f4b1c3c8cb7",
+      "lf_sha256": "a6648bc641843451dfe0e73001437aae66a528262ba60ad391d24f4b1c3c8cb7",
+      "size": 13632
     },
     "services/corporate_knowledge.py": {
       "sha256": "b1757e4f91b5790b0e8d9b4c7b0ec4c1379a9a5518a6e52dc0d49c4118e22444",
@@ -933,19 +933,19 @@
       "size": 20736
     },
     "services/connection_diagnostics.py": {
-      "sha256": "c9b9fb73bd45ec4c4436984835f24bf8d78c0d76de8742d651c35e0218628eab",
-      "lf_sha256": "c9b9fb73bd45ec4c4436984835f24bf8d78c0d76de8742d651c35e0218628eab",
-      "size": 5685
+      "sha256": "b8e13c46736cf14590d513f7d5a90e08cc497c27ca10b294289efdbda1fb1fdf",
+      "lf_sha256": "b8e13c46736cf14590d513f7d5a90e08cc497c27ca10b294289efdbda1fb1fdf",
+      "size": 5832
     },
     "routes/skill_lifecycle.py": {
-      "sha256": "fbcf138c43a03cf0181ff477d4256185a7a9eab227e1f6ede314f10ba92c0af2",
-      "lf_sha256": "fbcf138c43a03cf0181ff477d4256185a7a9eab227e1f6ede314f10ba92c0af2",
-      "size": 22411
+      "sha256": "752ecadf3b26a88c193447e08560d769eda2170ffc45e09811e0348564168e5e",
+      "lf_sha256": "752ecadf3b26a88c193447e08560d769eda2170ffc45e09811e0348564168e5e",
+      "size": 23355
     },
     "services/skill_lifecycle.py": {
-      "sha256": "7ecda15d851866fc62f98cef18f3ee7eb7be7be883093f2d41356e997abc064d",
-      "lf_sha256": "7ecda15d851866fc62f98cef18f3ee7eb7be7be883093f2d41356e997abc064d",
-      "size": 17908
+      "sha256": "9abe6b711224263600a0beb05e5a02a9e333e1536ead0c65d45d7273e08ea821",
+      "lf_sha256": "9abe6b711224263600a0beb05e5a02a9e333e1536ead0c65d45d7273e08ea821",
+      "size": 21379
     },
     "help_assets/skill-operations.json": {
       "sha256": "daa44ee4fc7d6fcbbbf84485486ee27d382a05fafd730a800fc74636a434c6eb",
@@ -1206,6 +1206,21 @@
       "sha256": "77f9879f170b73d4dfe8bf3d330ff0b432dbfc82cd2d30127ae34ff8bbac6bb4",
       "lf_sha256": "77f9879f170b73d4dfe8bf3d330ff0b432dbfc82cd2d30127ae34ff8bbac6bb4",
       "size": 5840
+    },
+    "routes/skill_draft_consent.py": {
+      "sha256": "2719a1e095b6f1e83dfdc2094f7d2230e62e0ca97eea4e8f6ac93917665dd58b",
+      "lf_sha256": "2719a1e095b6f1e83dfdc2094f7d2230e62e0ca97eea4e8f6ac93917665dd58b",
+      "size": 6293
+    },
+    "services/skill_drafts.py": {
+      "sha256": "6dfc20cb2740784f1b02b75cd67497addb24b8024bddc1c318d48f7a4fba05bc",
+      "lf_sha256": "6dfc20cb2740784f1b02b75cd67497addb24b8024bddc1c318d48f7a4fba05bc",
+      "size": 12962
+    },
+    "tools/skill_drafts.py": {
+      "sha256": "f81f5df6ec2faad79f43eca101355c1aa0dd0595fc5077ee98a6a875c1ded2f3",
+      "lf_sha256": "f81f5df6ec2faad79f43eca101355c1aa0dd0595fc5077ee98a6a875c1ded2f3",
+      "size": 6515
     }
   },
   "private_mounts_excluded": [
@@ -1291,7 +1306,7 @@
     "x-wr-timezone": "2.0.1",
     "yarl": "1.24.5"
   },
-  "migration_count": 34,
+  "migration_count": 35,
   "root_configs": [
     "gateway-tools.json",
     "gateway-policy.json",
@@ -1322,7 +1337,14 @@
     "services/application_registry.py",
     "services/registry_sync.py",
     "services/registry_discovery.py",
-    "services/registry_guide.py"
+    "services/registry_guide.py",
+    "mcp_runtime.py",
+    "routes/bitrix_auth.py",
+    "routes/skill_draft_consent.py",
+    "services/addon_guard.py",
+    "services/auth.py",
+    "services/skill_drafts.py",
+    "tools/skill_drafts.py"
   ],
   "comparison_production_image": "sha256:25a4f103d6a1d871436483a8a65c1612b881791b8ab2a8102e495c5335433ab3"
 }

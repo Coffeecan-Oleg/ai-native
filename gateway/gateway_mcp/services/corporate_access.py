@@ -23,6 +23,18 @@ def external_enabled():
             and bool(re.fullmatch(r'[a-f0-9]{32}', os.getenv('GATEWAY_BITRIX_MEMBER_ID', ''))))
 
 
+DRAFT_SCOPE = 'skills:draft'
+DRAFT_READ = frozenset({'gateway_skill_draft_check', 'gateway_skill_draft_status'})
+DRAFT_WRITE = frozenset({'gateway_skill_draft_create', 'gateway_skill_draft_update',
+                         'gateway_skill_draft_submit'})
+
+
+def drafts_enabled():
+    return (enabled() and os.getenv('GATEWAY_SKILL_DRAFTS_MCP', '').lower() == 'true'
+            and os.getenv('GATEWAY_PLATFORMA_SKILL_LIBRARY_ENABLED', '').lower() == 'true'
+            and os.getenv('GATEWAY_CORPORATE_SKILLS_ENABLED', '').lower() == 'true')
+
+
 DEAL_SCOPE = 'deals:read'
 DEAL_TOOLS = frozenset({'gateway_deal_search', 'gateway_deal_get'})
 # Corporate entry exposes no fictional backend, including to the owner.
@@ -59,11 +71,14 @@ def is_owner(actor):
     return bool(configured) and user == configured and (not pin or member == pin)
 
 
-def _scope_set(employee, actor):
+def _scope_set(employee, actor, ceiling=None):
     from gateway_mcp.services.storage import list_active_scope_grants
     if employee['user_id'] in os.getenv('GATEWAY_BITRIX_DENIED_USER_IDS','').split(','):
         raise PermissionError('corporate_access_revoked')
     scopes = set(BASE_SCOPES)
+    # No automatic upgrade of old tokens, unrestricted browser sessions or readers.
+    if drafts_enabled() and ceiling and DRAFT_SCOPE in ceiling:
+        scopes.add(DRAFT_SCOPE)
     if identity.deals_enabled():
         scopes.add(DEAL_SCOPE)
     if is_owner(actor):
@@ -78,6 +93,8 @@ def _scope_set(employee, actor):
             if grant.get('scope') == '*':
                 raise PermissionError('corporate_access_revoked')
             scopes.discard(grant.get('scope'))
+    if 'skills:read' not in scopes:
+        scopes.discard(DRAFT_SCOPE)
     return scopes
 
 
@@ -85,9 +102,11 @@ def fresh_actor(subject, *, ceiling=None, tools=None):
     from gateway_mcp.services.policy import GatewayActor
     employee = identity.current_employee(subject)
     actor = GatewayActor(subject=subject, login=employee['name'])
-    scopes = _scope_set(employee, actor)
+    scopes = _scope_set(employee, actor, ceiling)
     if ceiling is not None:
         scopes.intersection_update(ceiling)
+        if 'skills:read' not in scopes:
+            scopes.discard(DRAFT_SCOPE)
     allowed = allowed_tools(scopes)
     guide = subject == os.getenv('GATEWAY_KNOWLEDGE_GUIDE_SUBJECT')
     if guide:
@@ -114,6 +133,8 @@ def from_claims(claims):
 
 def allowed_tools(scopes):
     result = set(READ_TOOLS | EVENT_TOOLS | READ_ROUTES | set(WRITE_ROUTES))
+    if drafts_enabled() and {DRAFT_SCOPE, 'skills:read'} <= set(scopes):
+        result.update(DRAFT_READ | DRAFT_WRITE)
     if external_enabled() and {'tools:read', 'tools:call'} <= set(scopes):
         result.update(EXTERNAL_TOOLS)
     if DEAL_SCOPE in scopes and identity.deals_enabled():
@@ -126,7 +147,7 @@ def allowed_tools(scopes):
 
 def delegated(actor):
     fresh = fresh_actor(actor.subject, ceiling=actor.scope_ceiling, tools=actor.tool_allowlist)
-    scopes = set(fresh.scopes) & (set(BASE_SCOPES) | {'unisender:read', DEAL_SCOPE})
+    scopes = set(fresh.scopes) & (set(BASE_SCOPES) | {'unisender:read', DEAL_SCOPE, DRAFT_SCOPE})
     allowed = allowed_tools(scopes)
     if fresh.tool_allowlist is not None:
         allowed.intersection_update(fresh.tool_allowlist)
@@ -166,8 +187,8 @@ def profile(actor):
     tools = allowed_tools(set(fresh.scopes))
     if fresh.tool_allowlist is not None:
         tools.intersection_update(fresh.tool_allowlist)
-    resources = [{'id':'mcp:'+t,'kind':'tool','operations':['write' if t in EVENT_TOOLS else 'read']}
-                 for t in sorted((READ_TOOLS|EVENT_TOOLS|DEAL_TOOLS|EXTERNAL_TOOLS)&tools)]
+    resources = [{'id':'mcp:'+t,'kind':'tool','operations':['write' if t in EVENT_TOOLS | DRAFT_WRITE else 'read']}
+                 for t in sorted((READ_TOOLS|EVENT_TOOLS|DEAL_TOOLS|EXTERNAL_TOOLS|DRAFT_READ|DRAFT_WRITE)&tools)]
     resources += [{'id':r,'kind':'backend_route','operations':['read']} for r in sorted(READ_ROUTES)]
     resources += [{'id':r,'kind':'backend_route','operations':['write']} for r in sorted(WRITE_ROUTES)]
     if 'unisender:read' in fresh.scopes:

@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "release_status": "prepared_not_deployed",
-  "migration_count": 34,
+  "migration_count": 35,
   "active_documents": [
+    "docs/skill-drafts-mcp.md",
     "docs/application-registry.md",
     "docs/external-mcp.md",
     "docs/corporate-documentation-index.md",
