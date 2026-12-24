@@ -39,6 +39,16 @@ class LifecycleFixture(SkillLibraryFixture):
 
 
 class LifecycleStorageTests(LifecycleFixture):
+    def test_incomplete_package_stays_draft_before_owner_review(self):
+        for index, (text, reason) in enumerate((
+                ('Overview\n`references/<name>.md`', 'строка 2'),
+                ('`references/absent.md`', 'не хватает'))):
+            sid = self.draft(title=f'Пример {index}', content=text.encode())['name']
+            with self.assertRaisesRegex(ValueError, reason):
+                self.action(sid, 'submit', self.reader)
+            self.assertEqual(self.row(sid)['stage'], 'draft')
+            self.assertEqual(self.row(sid)['revision'], 1)
+
     def test_task_search_shows_only_the_current_publication(self):
         sid = self.draft(title='Протокол совещания')['name']
         def results(query):

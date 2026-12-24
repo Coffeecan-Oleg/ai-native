@@ -46,10 +46,27 @@ def validate_paths(names):
         raise ValueError("Файл и папка имеют одно имя.")
 
 
+class ReferencePathError(ValueError):
+    """Report a location only, never echo a private draft into MCP diagnostics."""
+
+
 def dependencies(text, names, descriptor=None):
     """Check declared dependencies and concrete local references, not arbitrary prose."""
     validate_paths(names)
-    required = set(_MENTION.findall(text)) | set(_LINK.findall(text))
+    required = set()
+    for pattern in (_MENTION, _LINK):
+        for match in pattern.finditer(text):
+            value = match[1]
+            try:
+                filename(value)
+            except ValueError:
+                line = text.count("\n", 0, match.start(1)) + 1
+                raise ReferencePathError(
+                    f"SKILL.md, строка {line}. Ссылка похожа на недопустимое имя файла. "
+                    "Для встроенного материала укажите номер раздела. Для отдельного файла "
+                    "укажите точный путь без шаблонных скобок и приложите файл в ZIP."
+                ) from None
+            required.add(value)
     if descriptor is not None:
         try:
             meta = json.loads(descriptor)

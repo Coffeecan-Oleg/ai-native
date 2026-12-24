@@ -63,7 +63,9 @@ def project(payload):
     elif event == 'managed_integration_change' and payload.get('status') == 'ok':
         category, action = 'integrations', 'изменил настройки интеграции'
     elif event == 'tool_call' and payload.get('status') == 'ok':
-        if tool in ACCESS_TOOLS and args.get('dry_run') is False:
+        if tool == 'gateway_skill_draft_submit':
+            category, action, object_id = 'skill_changes', LIFECYCLE['submit'], identifier(args.get('skill'))
+        elif tool in ACCESS_TOOLS and args.get('dry_run') is False:
             category, action, object_id = 'access', 'изменил права доступа', identifier(tool)
         elif tool == 'gateway_corporate_skill_read' and not args.get('check_only'):
             category, action, object_id = 'skill_reads', 'прочитал файл навыка', identifier(args.get('skill'))
@@ -73,7 +75,12 @@ def project(payload):
         return None
     subject = subject if isinstance(subject,str) and re.fullmatch(r'bitrix24:[a-f0-9]{32}:[1-9][0-9]{0,18}',subject) else ''
     ts = payload.get('ts_ms')
-    return {'category':category,'action':action,'actor_subject':subject,'object_id':object_id,
+    extra = {}
+    if category == 'skill_changes' and action == LIFECYCLE['submit'] and re.fullmatch('shared-[0-9a-f]{32}', object_id):
+        revision = args.get('revision')
+        if type(revision) is int and revision > 0:
+            extra['review_revision'] = revision
+    return {**extra, 'category':category,'action':action,'actor_subject':subject,'object_id':object_id,
             'reported':category=='skill_runs','ts_ms':ts if type(ts) is int and 0<ts<4102444800000 else 0}
 
 
@@ -104,7 +111,28 @@ def _stamp(ts):
     return datetime.fromtimestamp(ts/1000,timezone(timedelta(hours=3))).strftime('%d.%m %H:%M')
 
 
+def review_message(row, names):
+    import os
+    info, item = row['review'], row['details']
+    owner = os.getenv('GATEWAY_BITRIX_OWNER_USER_ID', '')
+    who = f'[USER={owner}]Владелец Платформы[/USER]' if re.fullmatch(r'[1-9][0-9]{0,18}', owner) else 'Владелец Платформы'
+    def plain(value):
+        return ' '.join(''.join(c if c.isalnum() or c in ' -_()+' else ' ' for c in value).split())[:120]
+    title = plain(info['title']) or 'Без названия'
+    version = info['version'] if re.fullmatch(r'[0-9]+(?:[.][0-9]+){0,3}',info['version']) else str(info['candidate_revision'])
+    author = safe_name(info['author_label']) or _actor_name(item['actor_subject'], names)
+    skill = item['object_id']
+    if not re.fullmatch('shared-[0-9a-f]{32}', skill):
+        raise ValueError('invalid review link')
+    return '\n'.join(['🟠 #ПроверкаНавыка · В очереди ' + str(info['waiting']),
+        f'{who}, проверьте навык «{title}»', f'{author} · версия {version} · {_stamp(item["ts_ms"])} МСК',
+        'Откройте карточку, чтобы опубликовать или вернуть с замечанием.',
+        'https://platforma.akmetron.ru/platforma/skills/manage?id=' + skill])
+
+
 def format_batch(rows, names, batch_id):
+    if len(rows) == 1 and rows[0].get('review'):
+        return review_message(rows[0], names)
     lines = ['Платформа · действия сотрудников', '']
     calls = defaultdict(list)
     for row in rows:

@@ -45,6 +45,8 @@ def inspect_content(payload):
         raise ValueError(reason + (f" Строка {issue['line']}." if 'line' in issue else ''))
     try:
         skill_packages.validate_files(payload['files'])
+    except skill_packages.ReferencePathError:
+        raise
     except ValueError:
         raise ValueError('Проверьте пути и комплектность пакета, включая skill-package.json.') from None
     suggestions = []

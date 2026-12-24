@@ -82,13 +82,28 @@ def claim(conn):
         return [], ''
     conn.execute("""UPDATE platforma_activity_outbox SET state='cancelled',completed_at=clock_timestamp(),
                     error_code='disabled_by_owner' WHERE state='pending' AND NOT(category=ANY(%s))""",(settings['categories'],))
-    rows = conn.execute("""SELECT id,details FROM platforma_activity_outbox
-                           WHERE state='pending' AND category <> 'mcp_calls'
+    # Only a still-open submission of this exact revision warrants a mention.
+    conn.execute("""UPDATE platforma_activity_outbox o SET state='cancelled', completed_at=clock_timestamp(),
+        error_code='review_resolved' WHERE state='pending' AND category='skill_changes'
+        AND details ? 'review_revision' AND NOT EXISTS (
+            SELECT 1 FROM platforma_skill_workflows w WHERE w.stage='review'
+            AND w.skill_id=o.details->>'object_id' AND w.revision::text=o.details->>'review_revision')""")
+    review = conn.execute("""SELECT o.id,o.details,
+        jsonb_build_object('title',v.title,'version',v.version,'candidate_revision',w.candidate_revision,
+            'author_label',w.author_label,'waiting',(SELECT count(*) FROM platforma_skill_workflows WHERE stage='review')) AS review
+        FROM platforma_activity_outbox o JOIN platforma_skill_workflows w
+          ON w.skill_id=o.details->>'object_id' AND w.revision::text=o.details->>'review_revision'
+        JOIN platforma_skill_versions v ON v.skill_id=w.skill_id AND v.revision=w.candidate_revision
+        WHERE o.state='pending' AND o.category='skill_changes' AND w.stage='review'
+        ORDER BY o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED""").fetchall()
+    rows = review or conn.execute("""SELECT id,details FROM platforma_activity_outbox
+                           WHERE state='pending' AND category <> 'mcp_calls' AND NOT (details ? 'review_revision')
                            ORDER BY id LIMIT 4 FOR UPDATE SKIP LOCKED""").fetchall()
     # Age the first pending ordinary call, then drain the whole burst, including
     # newer rows. Error and lifecycle events keep the owner's normal cadence.
     digest_seconds = max(300, settings['interval_seconds'])
-    rows.extend(conn.execute("""SELECT id,details FROM platforma_activity_outbox
+    if not review:
+        rows.extend(conn.execute("""SELECT id,details FROM platforma_activity_outbox
             WHERE state='pending' AND category='mcp_calls' AND EXISTS (
                 SELECT 1 FROM platforma_activity_outbox WHERE state='pending' AND category='mcp_calls'
                 AND created_at <= statement_timestamp() - make_interval(secs=>%s))
