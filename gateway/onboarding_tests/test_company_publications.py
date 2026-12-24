@@ -36,7 +36,16 @@ class SharedPublicationTests(LifecycleFixture):
         skill_lifecycle.update_draft(self.reader, skill_id=sid, expected_revision=self.row(sid)["revision"],
                                      title="Новый пакет", version="2.0", filename="SKILL.md",
                                      content=CONTENT+b"\n[Document](assets/not-in-package.md)", bundled=self.bundled)
-        self.action(sid, "submit", self.reader)
+        before = self.row(sid)["revision"]
+        with self.assertRaisesRegex(ValueError, r"не хватает файлов: assets/not-in-package\.md"):
+            self.action(sid, "submit", self.reader)
+        self.assertEqual(self.row(sid)["stage"], "draft")
+        self.assertEqual(self.row(sid)["revision"], before)
+        self.assertEqual(initial, packages.chunk(self.policy, sid, row["version"]))
+
+        # Recreate an item already queued by the previous release.
+        with patch.object(packages, "validate_files", return_value=None):
+            self.action(sid, "submit", self.reader)
         with self.assertRaisesRegex(ValueError, "не хватает"):
             self.action(sid, "publish")
         self.assertEqual(initial, packages.chunk(self.policy, sid, row["version"]))
