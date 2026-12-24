@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "release_status": "prepared_not_deployed",
-  "migration_count": 35,
+  "migration_count": 36,
   "active_documents": [
     "docs/skill-drafts-mcp.md",
     "docs/application-registry.md",

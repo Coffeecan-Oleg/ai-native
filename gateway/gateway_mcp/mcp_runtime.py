@@ -16,8 +16,11 @@ except ImportError:
 def _frame_app(app):
     from gateway_mcp.services.activity_delivery import ActivityLifespan, configured
     from gateway_mcp.services.bitrix_embed import BitrixFrameMiddleware, enabled
+    from gateway_mcp.services import registry_notices
     if configured():
         app = ActivityLifespan(app)
+    if registry_notices.enabled():
+        app = ActivityLifespan(app, enabled=registry_notices.enabled, start=registry_notices.start)
     return BitrixFrameMiddleware(app) if enabled() else app
 
 

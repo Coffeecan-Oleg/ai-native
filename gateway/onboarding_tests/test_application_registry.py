@@ -88,7 +88,7 @@ class Registry(unittest.TestCase):
         with migrations.connect() as db:
             self.assertEqual(db.info.dbname,'platforma_onboarding_test')
             db.execute("""truncate registry_revisions,registry_projects,registry_observations,
-                       registry_guide_inputs,registry_discoveries,registry_discovery_events""")
+                       registry_guide_inputs,registry_discoveries,registry_discovery_events,registry_author_notices""")
         self.owner,self.other,self.admin = (corporate_access.fresh_actor(subject(u)) for u in ('71','72','73'))
 
     def client(self,user='71',*,frame=True,actor=None):

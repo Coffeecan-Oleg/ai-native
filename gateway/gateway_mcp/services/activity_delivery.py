@@ -34,7 +34,20 @@ def credential_url():
 
 def send(text):
     dialog = chat_dialog()
-    if dialog is None or not isinstance(text,str) or not 1 <= len(text) <= 1800:
+    if dialog is None:
+        return {'outcome':'rejected'}
+    return _post(dialog, text)
+
+
+def send_personal(user_id, text):
+    """Only numeric Bitrix employee IDs. Never fall back to the activity chat."""
+    if not isinstance(user_id, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', user_id):
+        return {'outcome':'rejected'}
+    return _post(user_id, text)
+
+
+def _post(dialog, text):
+    if not isinstance(text,str) or not 1 <= len(text) <= 1800:
         return {'outcome':'rejected'}
     try:
         url = credential_url()
@@ -105,24 +118,26 @@ def run_once(sender=None):
             conn.commit()
 
 
-def start_worker():
+def start_worker(*, tick=None, name='platforma-activity-notifications', interval=5):
     stop = threading.Event()
     def loop():
         while not stop.is_set():
             try:
-                run_once()
+                (tick or run_once)()
             except Exception:
                 # No exception text/stack or request URL in logs.
                 pass
-            stop.wait(5)
-    thread=threading.Thread(target=loop,name='platforma-activity-notifications',daemon=True)
+            stop.wait(interval)
+    thread=threading.Thread(target=loop,name=name,daemon=True)
     thread.start()
     return stop,thread
 
 
 class ActivityLifespan:
-    def __init__(self,app):
+    def __init__(self,app,*,enabled=None,start=None):
         self.app=app
+        self.enabled=enabled or configured
+        self.start=start or start_worker
 
     async def __call__(self,scope,receive,send):
         if scope['type']!='lifespan':
@@ -130,8 +145,8 @@ class ActivityLifespan:
         worker=None
         async def relay(message):
             nonlocal worker
-            if message['type']=='lifespan.startup.complete' and configured():
-                worker=start_worker()
+            if message['type']=='lifespan.startup.complete' and worker is None and self.enabled():
+                worker=self.start()
             if message['type']=='lifespan.shutdown.complete' and worker:
                 worker[0].set()
             await send(message)

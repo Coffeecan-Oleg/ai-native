@@ -14,7 +14,7 @@ from gateway_mcp.routes.admin_ui import admin_shell
 from gateway_mcp.routes.platforma_onboarding import COOKIE, _cookie, _csrf, _hidden
 from gateway_mcp.services import application_registry as svc, corporate_access
 from gateway_mcp.services.auth import auth_enabled
-from gateway_mcp.services import registry_discovery as discovery, registry_guide
+from gateway_mcp.services import registry_discovery as discovery, registry_guide, registry_notices
 from gateway_mcp.web import web_actor
 
 PATH = '/platforma/applications'
@@ -125,8 +125,29 @@ BUCKETS = {'':'Все записи', 'new':'Новые', 'signals':'По сох�
            'review':'На проверке', 'linked':'Привязаны', 'missing':'Пропали из списка', 'ignored':'Отложены'}
 
 
+def notice_label(row, channel):
+    status = row.get('notice_status')
+    if not status:
+        return 'Запрос доступен только в личном кабинете.'
+    if status == 'queued' and channel != 'ready':
+        return 'Отправка приостановлена. Проверьте подключение Битрикс24.'
+    if status == 'queued' and row.get('notice_retry'):
+        return 'Битрикс24 ограничил отправку. Повторим позже.'
+    return {
+        'queued':'Личное сообщение в очереди. Запросы за две минуты придут вместе.',
+        'sending':'Отправляем личное сообщение.',
+        'sent':'Битрикс24 принял личное сообщение.',
+        'unknown':'Доставка не подтверждена. Проверьте чат перед повторной отправкой.',
+        'limited':'Битрикс24 ограничил отправку. Попытки исчерпаны.',
+        'rejected':'Битрикс24 не принял сообщение. Проверьте служебное подключение.',
+        'expired':'Истёк срок отправки. Запрос остался в личном кабинете.',
+        'cancelled':'Отправка отменена. Проверьте доступ сотрудника.',
+    }[status]
+
+
 def inventory(data,token,query,state):
     stats = data['stats']
+    channel = data.get('notice_channel','disabled')
     title = ('Сверка завершена' if data['active'] else 'Подтверждение приостановлено')
     status = (when(data['good']['observed_at']) if data['good'] and data['good']['source']=='vibecode:inventory'
               else 'Расширенная сверка ещё не завершена')
@@ -185,13 +206,18 @@ def inventory(data,token,query,state):
         for p in r['related']:
             out+=f'<a href="{url(id=str(p["id"]))}">Открыть карточку · {e(p["title"])}</a>'
         if r['recipient']:
+            out+='<p>'+notice_label(r,channel)+'</p>'
             out+=form(token,'withdraw',r,'Отозвать запрос',check('Отозвать запрос у сотрудника № '+r['recipient'].split(':')[-1]))
         elif r['dismissed']:
             out+=form(token,'restore',r,'Вернуть в работу',_hidden('confirm','yes'))
         elif not r['related']:
             if data['active'] and r['visible']:
-                out+='<details class="r-meta"><summary>Запросить подтверждение</summary>'+form(token,'invite',r,
-                    'Показать сотруднику','<label>Номер сотрудника в Битрикс24<input name="recipient" inputmode="numeric" required></label>'+
+                hint = 'Запрос появится только в личном кабинете.'
+                if registry_notices.enabled():
+                    hint = ('Сотруднику придёт личное сообщение в Битрикс24. Запросы за две минуты придут вместе.'
+                            if channel == 'ready' else 'Сообщение останется в очереди до восстановления канала, максимум сутки.')
+                out+='<details class="r-meta"><summary>Запросить подтверждение</summary><p>'+hint+'</p>'+form(token,'invite',r,
+                    'Отправить запрос' if registry_notices.enabled() else 'Показать сотруднику','<label>Номер сотрудника в Битрикс24<input name="recipient" inputmode="numeric" required></label>'+
                     check('Проверил сотрудника. Ему можно показать название в личном кабинете.'))+'</details>'
             out+=form(token,'ignore',r,'Отложить',_hidden('confirm','yes'))
         out+='</article>'
@@ -361,6 +387,7 @@ def page(actor, view, project, query, stage, data, token, state=''):
     body = f"""<div class="r-bar"><div><span class="r-kicker">Реестр компании</span><h1>Приложения</h1>
     <p>{note}</p></div><a class="button" href="{url(view='new')}">+ Добавить приложение</a></div>"""
     tabs = [('', 'Все карточки' if manager else 'Мои карточки')]
+    tabs.append(('requests','Запросы авторства'))
     if manager:
         tabs.extend([('inventory','Обнаруженные приложения'),('review', 'Сверка с Вайбкодом')])
     body += '<nav class="r-nav">' + ''.join(
@@ -374,6 +401,15 @@ def page(actor, view, project, query, stage, data, token, state=''):
         body += review(data)
     elif view == 'inventory':
         body += inventory(data,token,query,state)
+    elif view == 'requests':
+        body += '<section class="r-card r-notice"><h2>Подтверждение авторства</h2>'
+        if not data['active']:
+            body += '<p>Ждём свежих данных из Вайбкода. Откройте ссылку позже.</p>'
+        elif not data['requests']:
+            body += '<p>У вас нет открытых запросов. Возможно, на них уже ответили или администратор их отозвал.</p>'
+        else:
+            body += '<p>Проверьте каждое приложение. Подтверждение создаст карточку на ваше имя в реестре компании.</p>'
+        body += '</section>' + ''.join(request_card(r,token) for r in data['requests'])
     else:
         body += listing(data,query,stage,token)
     return admin_shell(title='Приложения',active='applications',actor=actor,extra_head=CSS,
@@ -410,6 +446,10 @@ async def handle(request: Request):
         return HTMLResponse('Нужен личный вход через Битрикс24.',403,headers=HEADERS)
     try:
         actor = await to_thread(web_actor, request)
+        if (actor is None and request.method == 'GET' and request.url.path == PATH
+                and list(request.query_params.multi_items()) == [('view','requests')]):
+            return RedirectResponse('/auth/bitrix24/login?' + urlencode({'next':registry_notices.INBOX}),
+                                    303,headers=HEADERS)
         actor = await to_thread(svc.employee,actor)
         if request.method == 'POST':
             action = await _payload(request,actor)
