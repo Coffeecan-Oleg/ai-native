@@ -1073,14 +1073,14 @@
       "size": 4185
     },
     "services/company_keys.py": {
-      "sha256": "4b310e2e3c4c46e456e647fe7a8aac461d77f2c5c9d4e8a350e418f4a9709a1b",
-      "lf_sha256": "4b310e2e3c4c46e456e647fe7a8aac461d77f2c5c9d4e8a350e418f4a9709a1b",
-      "size": 6307
+      "sha256": "0e66b29cf6b72184b43d1a18081e383058e55334997d29252fc41cc05b33dca4",
+      "lf_sha256": "0e66b29cf6b72184b43d1a18081e383058e55334997d29252fc41cc05b33dca4",
+      "size": 7097
     },
     "services/company_connector.py": {
-      "sha256": "ea3154dbb678f28e7d599dd39139d15eab946e13928610c767fc209b3bc62b7e",
-      "lf_sha256": "ea3154dbb678f28e7d599dd39139d15eab946e13928610c767fc209b3bc62b7e",
-      "size": 17276
+      "sha256": "07d1394c41c1ee2534258c2338df21e6e0d96892bad5311f58fcfa9bec794920",
+      "lf_sha256": "07d1394c41c1ee2534258c2338df21e6e0d96892bad5311f58fcfa9bec794920",
+      "size": 17957
     },
     "services/company_library.py": {
       "sha256": "94802f0e11f9ca767cd0200ce62e21bb050e2aadfa1c4c5b8963aca6480dced1",
@@ -1351,7 +1351,9 @@
     "services/skill_drafts.py",
     "tools/skill_drafts.py",
     "services/activity_delivery.py",
-    "services/registry_notices.py"
+    "services/registry_notices.py",
+    "services/company_keys.py",
+    "services/company_connector.py"
   ],
   "comparison_production_image": "sha256:25a4f103d6a1d871436483a8a65c1612b881791b8ab2a8102e495c5335433ab3"
 }

@@ -32,7 +32,7 @@ def load(path):
 
 def validate(data):
     fields = {"version", "tokens", "bundled", "owner_publications", "exclude", "company"}
-    if not isinstance(data, dict) or set(data) - {"packages"} != fields or type(data["version"]) is not int or data["version"] != 1:
+    if not isinstance(data, dict) or set(data) - {"packages", "skill_tokens"} != fields or type(data["version"]) is not int or data["version"] != 1:
         raise ValueError("Unknown company policy")
     packages = data.get("packages", {})
     if not isinstance(packages, dict) or any(
@@ -49,11 +49,11 @@ def validate(data):
         raise ValueError("Invalid exclusion")
     if not isinstance(data["company"], str) or len(data["company"]) > 2500:
         raise ValueError("Invalid approved summary")
-    grants = data["tokens"]
-    if not isinstance(grants, list) or len(grants) > 2:
-        raise ValueError("At most two grants during rotation")
+    for grants in (data["tokens"], data.get("skill_tokens", [])):
+        if not isinstance(grants, list) or len(grants) > 2:
+            raise ValueError("At most two grants per profile during rotation")
     ids = set()
-    for g in grants:
+    for g in data["tokens"] + data.get("skill_tokens", []):
         if not isinstance(g, dict) or set(g) != {"sha256", "issued", "expires"}:
             raise ValueError("Invalid grant")
         if not isinstance(g["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", g["sha256"]):
@@ -71,35 +71,45 @@ def authorize(policy, authorization):
         return None
     digest = hashlib.sha256(value.encode("ascii")).hexdigest()
     now = time.time()
-    for grant in policy["tokens"]:
+    for grant in policy["tokens"] + policy.get("skill_tokens", []):
         if hmac.compare_digest(grant["sha256"], digest) and grant["issued"] <= now < grant["expires"]:
             return digest[:16]
     return None
 
 
-def update(path, *, revoke=None, output=None, days=30):
+def skills_only(policy, key):
+    """Only treat explicitly listed existing company keys as full company grants."""
+    return not any(hmac.compare_digest(g["sha256"][:16], key) for g in policy["tokens"])
+
+
+def update(path, *, revoke=None, output=None, days=30, skill_access=False):
     """Run on the host. A new secret is written once outside the mounted directory."""
     if (revoke is None) == (output is None):
         raise ValueError("Choose issue or revoke")
+    if type(skill_access) is not bool:
+        raise ValueError("Invalid grant profile")
+    bucket = "skill_tokens" if skill_access else "tokens"
     lock = path.with_suffix(path.suffix + ".lock")
     with lock.open("x") as guard:
         try:
             policy = load(path)
             now = int(time.time())
             if revoke is not None:
-                before = policy["tokens"]
-                policy["tokens"] = [g for g in before if g["sha256"][:16] != revoke]
-                if len(before) == len(policy["tokens"]):
+                before = policy.get(bucket, [])
+                policy[bucket] = [g for g in before if g["sha256"][:16] != revoke]
+                if len(before) == len(policy[bucket]):
                     raise ValueError("Grant not found")
+                if skill_access and not policy[bucket]:
+                    del policy[bucket]
                 receipt = {"revoked": revoke}
             else:
                 if not output.is_absolute() or output.resolve().is_relative_to(path.parent.resolve()):
                     raise ValueError("Choose an absolute private output outside the mounted directory")
-                policy["tokens"] = [g for g in policy["tokens"] if g["expires"] > now]
+                policy[bucket] = [g for g in policy.get(bucket, []) if g["expires"] > now]
                 value = "akmco1_" + secrets.token_urlsafe(32)
                 digest = hashlib.sha256(value.encode("ascii")).hexdigest()
                 expires = now + days * 86400
-                policy["tokens"].append({"sha256": digest, "issued": now, "expires": expires})
+                policy[bucket].append({"sha256": digest, "issued": now, "expires": expires})
                 receipt = {"issued": digest[:16], "expires": expires}
             validate(policy)
             encoded = (json.dumps(policy, ensure_ascii=False, indent=2) + "\n").encode()
@@ -137,5 +147,7 @@ if __name__ == "__main__":
     choice.add_argument("--issue-to", type=Path)
     choice.add_argument("--revoke", metavar="ID")
     parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--skills-only", action="store_true", help="Issue or revoke only in the skills profile")
     args = parser.parse_args()
-    print(json.dumps(update(args.policy, revoke=args.revoke, output=args.issue_to, days=args.days)))
+    print(json.dumps(update(args.policy, revoke=args.revoke, output=args.issue_to, days=args.days,
+                            skill_access=args.skills_only)))
