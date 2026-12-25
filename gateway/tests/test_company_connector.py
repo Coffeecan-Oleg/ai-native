@@ -485,6 +485,84 @@ class CompanyTest(unittest.TestCase):
             keys.update(self.path, revoke="invalid")
         self.assertEqual(self.path.read_bytes(), before)
 
+    def issue_limited(self, name="skills-token"):
+        dest = self.home / name
+        grant = keys.update(self.path, output=dest, skill_access=True, days=90)
+        return grant["issued"], self.headers | {"Authorization": "Bearer " + dest.read_text()}
+
+    def test_limited_profile_handshake_and_use(self):
+        _, limited = self.issue_limited()
+        original = self.headers
+        self.headers = limited
+        self.assertEqual(self.post("initialize", dict(protocolVersion="2025-06-18", capabilities={},
+                         clientInfo=dict(name="skills-client", version="1"))).status_code, 200)
+        self.assertEqual(self.post("notifications/initialized", rid=None).status_code, 202)
+        expected = {"company_skill_read", "company_skill_list", "company_connection_check",
+                    "company_skill_package", "company_skill_check_result"}
+        tools = self.post().json()["result"]["tools"]
+        self.assertEqual({t["name"] for t in tools}, expected)
+        self.assertTrue(all(t["annotations"]["readOnlyHint"] for t in tools))
+        self.assertEqual(self.tool("company_connection_check")["status"], "ok")
+        self.assertIn("meeting-protocol", {s["id"] for s in self.tool("company_skill_list", query="протокол")["skills"]})
+        self.assertTrue(self.tool("company_skill_read", skill="meeting-protocol")["instruction"])
+        self.assertEqual(self.post(url="/mcp").status_code, 401)
+        self.headers = original
+        self.assertEqual(self.tool("company_guide")["summary"], self.policy["company"])
+        self.assertEqual({s["name"] for s in self.post().json()["result"]["tools"]}, expected | {"company_guide"})
+
+    def test_limited_profile_denies_other_tools(self):
+        _, limited = self.issue_limited()
+        for name in ("company_guide", "gateway_deal_search", "gateway_deal_get", "gateway_knowledge_search",
+                     "gateway_knowledge_document_get", "gateway_access_profile", "gateway_call_tool",
+                     "gateway_skill_draft_check", "gateway_telemetry_skill_stats"):
+            r = self.post("tools/call", {"name": name, "arguments": {}}, headers=limited)
+            self.assertEqual(r.status_code, 403, name)
+        self.assertTrue(all(e["decision"] == "deny" and e["tool"] == "unlisted" for e in self.events))
+
+    def test_two_independent_rotations_and_revoke(self):
+        prior = keys.load(self.path)
+        key1, first = self.issue_limited()
+        key2, second = self.issue_limited("next-skills")
+        self.assertEqual(keys.load(self.path)["tokens"], prior["tokens"])
+        with self.assertRaises(ValueError):
+            self.issue_limited("extra-skills")
+        self.assertFalse((self.home / "extra-skills").exists())
+        company2 = keys.update(self.path, output=self.home / "next-company")
+        other = self.headers | {"Authorization": "Bearer " + (self.home / "next-company").read_text()}
+        for h in (self.headers, other, first, second):
+            self.assertEqual(self.post(headers=h).status_code, 200)
+        with self.assertRaises(ValueError):
+            keys.update(self.path, revoke=self.key, skill_access=True)
+        with self.assertRaises(ValueError):
+            keys.update(self.path, revoke=key1)
+        keys.update(self.path, revoke=key1, skill_access=True)
+        self.assertEqual(self.post(headers=first).status_code, 401)
+        keys.update(self.path, revoke=company2["issued"])
+        self.assertEqual(self.post(headers=other).status_code, 401)
+        self.assertEqual(self.post(headers=second).status_code, 200)
+        keys.update(self.path, revoke=key2, skill_access=True)
+        self.assertEqual(keys.load(self.path), prior)
+        self.assertEqual(self.post().status_code, 200)
+
+    def test_limited_profile_expiry_and_duplicates(self):
+        _, limited = self.issue_limited()
+        p = keys.load(self.path)
+        with self.assertRaises(ValueError):
+            keys.validate(p | {"skill_tokens": p["tokens"]})
+        with self.assertRaises(ValueError):
+            keys.validate(p | {"skill_tokens": None})
+        now = int(time.time())
+        p["skill_tokens"][0].update(issued=now-20, expires=now-1)
+        with patch.object(keys, "load", return_value=p):
+            self.assertEqual(self.post(headers=limited).status_code, 401)
+            self.assertEqual(self.post().status_code, 200)
+
+    def test_limited_profile_in_flight_revocation(self):
+        prior = keys.load(self.path)
+        _, limited = self.issue_limited()
+        with patch.object(keys, "load", side_effect=[keys.load(self.path), prior]):
+            self.assertEqual(self.post(headers=limited).status_code, 401)
+
     def test_bounded_request_volume(self):
         self.assertEqual(self.post(params={"padding":"a" * 66000}).status_code, 413)
         with patch.object(connector, "MAX_PER_MINUTE", 1):

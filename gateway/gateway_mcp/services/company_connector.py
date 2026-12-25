@@ -22,6 +22,8 @@ PATH = "/company/mcp"
 SYSTEM = "company-mcp"
 TOOLS = {"company_skill_list", "company_skill_read", "company_guide", "company_connection_check",
          "company_skill_package", "company_skill_check_result"}
+SKILL_TOOLS = frozenset({"company_skill_list", "company_skill_read", "company_skill_check_result",
+                         "company_skill_package", "company_connection_check"})
 MAX_BODY = 65536
 MAX_PER_MINUTE = 240
 
@@ -100,7 +102,7 @@ def _annotations(title):
                            idempotentHint=True, openWorldHint=False)
 
 
-def _server(origin):
+def _server(origin, *, skills_only=False):
     host = urlsplit(origin)
     if (host.scheme != "https" or not host.hostname or host.username is not None
             or host.path or host.query or host.fragment):
@@ -158,10 +160,11 @@ def _server(origin):
         """ZIP для файлового клиента. Только если package.tool разрешён. Начни с ID и version. Собери base64 по next_offset с тем же sha256. bulk=true только для программной выгрузки. Проверь размер и SHA-256. Не печатай содержимое в чате и не запускай скрипты автоматически."""
         return await _perform(ctx, "company_skill_package", skill_packages.chunk, skill, version, offset, sha256, bulk)
 
-    @server.tool(annotations=_annotations("Получить общую справку о компании"))
-    async def company_guide(ctx: Context) -> str:
-        """Согласованные сведения о компании, работа с навыками и подключение личного MCP."""
-        return await _perform(ctx, "company_guide", company_library.guide)
+    if not skills_only:
+        @server.tool(annotations=_annotations("Получить общую справку о компании"))
+        async def company_guide(ctx: Context) -> str:
+            """Согласованные сведения о компании, работа с навыками и подключение личного MCP."""
+            return await _perform(ctx, "company_guide", company_library.guide)
 
     @server.tool(annotations=_annotations("Проверить подключение к Платформе Акметрон"))
     async def company_connection_check(ctx: Context) -> str:
@@ -179,12 +182,14 @@ class CompanyConnector:
         self.path = Path(policy_path)
         self.server = _server(origin)
         self.shared = self.server.streamable_http_app()
+        self.skill_server = _server(origin, skills_only=True)
+        self.skills = self.skill_server.streamable_http_app()
         self.requests = deque()
         self.busy = 0
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
-            async with self.server.session_manager.run():
+            async with self.server.session_manager.run(), self.skill_server.session_manager.run():
                 await self.app(scope, receive, send)
             return
         if scope["type"] != "http" or scope["path"] != PATH:
@@ -244,10 +249,13 @@ class CompanyConnector:
                 return await reject(503)
             if company_keys.authorize(policy, auth[0]) != key:
                 return await reject(401, **{"WWW-Authenticate": 'Bearer realm="company"'})
+            # Resolve the current profile on the server after the second authorization.
+            limited = company_keys.skills_only(policy, key)
+            allowed_tools = SKILL_TOOLS if limited else TOOLS
             if rpc.get("method") == "tools/call":
                 params = rpc.get("params")
                 name = params.get("name") if isinstance(params, dict) else None
-                if not isinstance(name, str) or name not in TOOLS:
+                if not isinstance(name, str) or name not in allowed_tools:
                     await asyncio.to_thread(_record, key, "unlisted", "denied", time.perf_counter())
                     return await reject(403)
 
@@ -269,6 +277,7 @@ class CompanyConnector:
                     message.setdefault("headers", []).append((b"cache-control", b"no-store"))
                 await send(message)
 
-            await self.shared(fresh_scope, replay, no_store)
+            handler = self.skills if limited else self.shared
+            await handler(fresh_scope, replay, no_store)
         finally:
             self.busy -= 1
