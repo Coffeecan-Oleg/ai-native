@@ -8,7 +8,7 @@ KB = 'https://akmetron.bitrix24.ru/note/workspace/29/'
 APP = 'https://akmetron.bitrix24.ru/marketplace/app/341/'
 
 
-def guide_text():
+def _faq_text():
     from gateway_mcp.config import public_url
     return f'''Платформа Акметрон — корпоративный вход и MCP
 
@@ -49,13 +49,19 @@ def guide_text():
 '''
 
 
+def guide_text():
+    from gateway_mcp.routes.client_guide import plain_guide
+    return _faq_text().strip() + '\n\n' + plain_guide() + '\n'
+
+
 def guide_body():
-    topics = guide_text().strip().split('\n\n')[1:]
+    from gateway_mcp.routes.client_guide import render
+    topics = _faq_text().strip().split('\n\n')[1:]
     body = ('<section class="ak-guide"><h1>Как это работает</h1><div class="ak-process">'
             '<a href="/platforma/skills"><b>Выберите навык</b><span>Опишите задачу или откройте категорию.</span></a>'
             '<div><b>Скопируйте запрос</b><span>На странице навыка есть готовый текст для чата.</span></div>'
             '<div><b>Проверьте ответ</b><span>Вставьте запрос в ИИ-чат, добавьте материалы и сверьте результат.</span></div></div>'
-            '<h2>Частые вопросы</h2>')
+            + render() + '<h2>Частые вопросы</h2>')
     for i, block in enumerate(topics):
         title, _, description = block.partition('\n')
         if title.startswith('Актуальные инструкции'):

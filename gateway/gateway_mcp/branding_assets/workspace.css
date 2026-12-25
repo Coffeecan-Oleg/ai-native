@@ -136,6 +136,61 @@ body {background:var(--ak-bg); color:var(--ak-ink)}
 .ak-prompt textarea {min-height:145px;margin:14px 0;resize:vertical;font:15px/1.55 var(--font-sans);background:#f6f9ff}
 #copy-status {color:#0a6659;font-size:14px}
 .ak-guide {gap:12px}
+.ak-guide .cg {min-width:0;margin:6px 0 20px;container-type:inline-size}
+.cg .cg-title {display:flex;align-items:baseline;justify-content:space-between;gap:6px 18px;flex-wrap:wrap}
+.cg .cg-title a {color:var(--ak-blue);font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.cg .cg-layout {display:grid;grid-template-columns:220px minmax(0,1fr);margin:16px 0 0;background:white;
+  border:1px solid var(--ak-rule);border-radius:16px 16px 0 0;overflow:hidden}
+.cg .cg-picker {background:#f9fbfe;border-right:1px solid var(--ak-rule);padding:10px}
+.cg [hidden],.cg .cg-picker label {display:none}
+.cg nav {display:grid;gap:3px}
+.cg nav a {display:grid;gap:3px;color:var(--ak-ink);padding:12px 24px 12px 14px;position:relative;
+  line-height:1.35;border-radius:9px;font-size:15px}
+.cg nav span {font-size:13px;color:var(--ak-note)}
+.cg nav a:hover {background:#edf3fb}
+.cg nav a[aria-current] {background:var(--ak-tint);color:var(--ak-blue)}
+.cg nav a[aria-current]::after {content:"";position:absolute;right:15px;top:calc(50% - 4px);
+  width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.cg .cg-content {padding:24px 28px;min-width:0;overflow-wrap:anywhere}
+.cg article {scroll-margin-top:12px}
+.cg:not(.cg-ready) article+article {margin-top:24px;padding-top:24px;border-top:1px solid var(--ak-rule)}
+.cg .cg-content h3 {margin:0;color:var(--ak-ink);font:700 19px/1.35 var(--ak-heading)}
+.cg .cg-content ol {display:grid;gap:10px;padding-left:22px;margin:17px 0;font-size:15px;line-height:1.52}
+.cg .cg-content li {padding-left:5px;max-width:76ch}
+.cg .cg-content li::marker {color:var(--ak-blue);font-weight:700}
+.cg p {color:var(--ak-note);font-size:14px;line-height:1.5;margin:10px 0 0;max-width:82ch}
+.cg .cg-note {padding-left:12px;border-left:3px solid #97baf0}
+.cg .cg-copy {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  gap:0 12px;margin:15px 0 0;padding:13px 15px;background:var(--ak-bg);border-radius:10px}
+.cg .cg-copy label {min-width:0;display:grid;gap:6px;color:var(--ak-ink);font-size:14px;font-weight:600}
+.cg .cg-copy textarea {box-sizing:border-box;min-width:0;width:100%;max-width:100%;border:0;
+  background:transparent;padding:0;min-height:0;resize:vertical;color:var(--ak-ink);
+  font-family:inherit;font-size:14px;line-height:1.45;font-weight:400;field-sizing:content;overflow-wrap:anywhere}
+.cg .cg-copy textarea[rows="1"] {font:14px/1.5 Consolas,monospace}
+@supports (field-sizing:content) {
+  .cg .cg-copy textarea {resize:none}
+}
+.cg .cg-copy button {font:600 14px/1.4 var(--ak-heading);white-space:normal;color:var(--ak-blue);
+  border:1px solid #b5cbed;background:white;border-radius:8px;cursor:pointer;padding:9px 14px}
+.cg .cg-copy button:hover {border-color:var(--ak-blue);background:var(--ak-tint)}
+.cg .cg-copy small:not(:empty) {grid-column:1/-1;color:var(--ak-blue);font-size:14px;margin-top:8px}
+.cg details {background:white;border:1px solid var(--ak-rule);border-top:0;border-radius:0 0 16px 16px;padding:15px 22px}
+.cg details summary {cursor:pointer;font-weight:600;line-height:1.45;color:var(--ak-blue)}
+.cg .cg-privacy {max-width:none;font-size:13px}
+.cg :is(summary,button,a,textarea,select):focus-visible {outline:3px solid var(--ak-blue);outline-offset:2px}
+@container (max-width:790px) {
+  .cg .cg-layout {grid-template-columns:minmax(0,1fr)}
+  .cg .cg-picker {border:0;border-bottom:1px solid var(--ak-rule);padding:14px 16px}
+  .cg.cg-ready nav {display:none}
+  .cg.cg-ready .cg-picker label {display:grid;gap:7px;font-size:14px;font-weight:600;color:var(--ak-ink)}
+  .cg .cg-picker select {max-width:100%;min-width:0;width:100%;color:var(--ak-ink);padding:10px;font-size:16px;background:white}
+  .cg .cg-content {padding:18px 16px}
+}
+@container (max-width:545px) {
+  .cg .cg-copy {grid-template-columns:minmax(0,1fr);gap:10px;padding:12px}
+  .cg .cg-copy button {justify-self:start}
+  .cg .cg-content ol {padding-left:16px}
+}
 .ak-process {counter-reset:guide-step;margin:8px 0 14px}
 .ak-process>*:before {counter-increment:guide-step;content:counter(guide-step);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-weight:600;color:var(--ak-blue);background:var(--ak-tint)}
 .ak-disclosure {padding:0 20px}

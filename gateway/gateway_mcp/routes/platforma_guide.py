@@ -52,7 +52,7 @@ def content():
     if corporate_access.enabled():
         from gateway_mcp.routes.corporate_ui import guide_text
         text = guide_text()
-        return {'updated':'16.12.2026','documents':{'memo':text,'message':text,'card':text}}
+        return {'updated':'25.12.2026','documents':{'memo':text,'message':text,'card':text}}
     data = json.loads((ASSETS/'platforma-guide.json').read_text(encoding='utf-8'))
     return data
 
@@ -150,8 +150,12 @@ def _help_index(actor):
 
 def page_response(actor):
     from gateway_mcp.routes.in_app_help import attach
+    from gateway_mcp.services import corporate_access
     nonce = secrets.token_urlsafe(24)
     script = (ASSETS/'platforma-guide.js').read_text(encoding='utf-8')
+    if corporate_access.enabled():
+        from gateway_mcp.routes.employee_tasks import COPY_SCRIPT
+        script = COPY_SCRIPT + '\n' + script
     body = render_body(content())+_help_index(actor)+'<script nonce="'+nonce+'">'+script+'</script>'
     response = HTMLResponse(admin_shell(title='Как это работает', active='how-it-works', actor=actor,
         body=body, extra_head=CSS, training_reader=not onboarding.is_owner(actor), shell_width='1320px'),
