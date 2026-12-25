@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from gateway_mcp.services import company_keys, company_library, observability, skill_outcome, skill_packages
+from gateway_mcp.services import mcp_client
 from gateway_mcp.services.policy import GatewayActor
 
 PATH = "/company/mcp"
@@ -28,7 +29,7 @@ MAX_BODY = 65536
 MAX_PER_MINUTE = 240
 
 
-def _record(key, tool, status, started, *, receipt=None, details=None):
+def _record(key, tool, status, started, *, receipt=None, details=None, application=None):
     decision = "allow" if status == "ok" else "deny"
     receipt = receipt or uuid4().hex
     observability.observe_tool_call(tool=tool, system=SYSTEM, status=status,
@@ -36,6 +37,7 @@ def _record(key, tool, status, started, *, receipt=None, details=None):
     observability.audit_event(
         event="company_connector_call", actor=GatewayActor(subject="service:company-mcp:" + key),
         channel="mcp", system=SYSTEM, tool=tool, decision=decision, status=status,
+        application=application,
         scope="company:read", arguments={"gateway_request_id": receipt, **(details or {})},
     )
     return receipt
@@ -43,6 +45,7 @@ def _record(key, tool, status, started, *, receipt=None, details=None):
 
 async def _perform(ctx, name, operation, *args, previous_request_id=""):
     policy, key = ctx.request_context.request.scope["company_grant"]
+    application = mcp_client.current()
     started = time.perf_counter()
     receipt = uuid4().hex
     details = {}
@@ -63,7 +66,8 @@ async def _perform(ctx, name, operation, *args, previous_request_id=""):
     except Exception:
         status = "error"
     try:
-        await asyncio.to_thread(_record, key, name, status, started, receipt=receipt, details=details)
+        await asyncio.to_thread(_record, key, name, status, started, receipt=receipt, details=details,
+                                application=application)
     except Exception:
         raise ValueError("Регистрация запроса недоступна.") from None
     if status == "invalid" and name == "company_skill_list":
@@ -94,6 +98,9 @@ async def _perform(ctx, name, operation, *args, previous_request_id=""):
         if "package" in result:
             header["package"] = result["package"]
         return json.dumps({**header, **result}, ensure_ascii=False)
+    if name == "company_connection_check":
+        label, source = mcp_client.display(application)
+        result = {**result, "message": f"{result['message']} Приложение: {label}. {source}."}
     return json.dumps(result | {"gateway_request_id": receipt}, ensure_ascii=False)
 
 
@@ -252,17 +259,22 @@ class CompanyConnector:
             # Resolve the current profile on the server after the second authorization.
             limited = company_keys.skills_only(policy, key)
             allowed_tools = SKILL_TOOLS if limited else TOOLS
+            # Retain only a recognized product and version, never the original header.
+            agents = request.headers.getlist("user-agent")
+            application = mcp_client.agent_hint(agents[0]) if len(agents) == 1 else {}
             if rpc.get("method") == "tools/call":
                 params = rpc.get("params")
                 name = params.get("name") if isinstance(params, dict) else None
                 if not isinstance(name, str) or name not in allowed_tools:
-                    await asyncio.to_thread(_record, key, "unlisted", "denied", time.perf_counter())
+                    await asyncio.to_thread(_record, key, "unlisted", "denied", time.perf_counter(),
+                                            application=application)
                     return await reject(403)
 
             # Do not forward the bearer, browser session, user IDs or proxy assertions.
             allowed = {b"host", b"origin", b"content-type", b"accept", b"mcp-protocol-version"}
             headers = [(k, v) for k, v in scope["headers"] if k.lower() in allowed]
-            fresh_scope = dict(scope, headers=headers, company_grant=(policy, key))
+            fresh_scope = dict(scope, headers=headers, company_grant=(policy, key),
+                               company_application=application)
             pending = True
 
             async def replay():

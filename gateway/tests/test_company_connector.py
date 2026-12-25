@@ -339,6 +339,19 @@ class CompanyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 outcome.review({}, "caller", "a", "1" * 32, {})
 
+    def test_company_check_reports_only_normalized_application_for_this_request(self):
+        self.headers["User-Agent"] = "VibeCode/2.5.0"
+        result = self.tool("company_connection_check")
+        self.assertIn("Коворк/Код 2.5.0", result["message"])
+        self.assertEqual(self.events[-1]["mcp_client"],
+                         {"name": "bitrix-cowork", "source": "agent", "version": "2.5.0"})
+        self.assertEqual(self.events[-1]["actor"]["subject"], "service:company-mcp:" + self.key)
+        self.headers["User-Agent"] = "Unknown/1.2 private-sentinel"
+        result = self.tool("company_connection_check")
+        self.assertIn("Не определено", result["message"])
+        self.assertEqual(self.events[-1]["mcp_client"]["name"], "unknown")
+        self.assertNotIn("private-sentinel", str((result, self.events)))
+
     def test_check_uses_live_projection_and_only_returns_anonymous_receipt(self):
         self.headers["X-User-Id"] = "999999"
         count = self.tool("company_skill_list")["count"]

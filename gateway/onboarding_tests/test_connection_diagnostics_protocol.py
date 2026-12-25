@@ -84,7 +84,13 @@ class ConnectionDiagnosticsProtocolTests(unittest.TestCase):
         self.assertTrue(data['connection_check']['recorded'])
         page=self.page(query='?check='+mark)
         self.assertIn('Запрос дошёл через MCP',page.text)
-        self.assertIn('codex 9.9.9',page.text)
+        self.assertIn('Codex 9.9.9',page.text)
+        from gateway_mcp.services.storage_audit import list_audit_events
+        rows = list_audit_events(actor_subject=self.actors['alice'].subject, include_payload=False,
+                                 gateway_request_id=data['connection_check']['gateway_request_id'])
+        self.assertCountEqual([row['event'] for row in rows], ['connection_check', 'tool_call'])
+        for row in rows:
+            self.assertEqual(row['mcp_client'], {'name':'codex', 'version':'9.9.9'})
         self.assertIn(data['connection_check']['gateway_request_id'],page.text)
         self.assertNotIn('bob',page.text)
 
@@ -101,6 +107,10 @@ class ConnectionDiagnosticsProtocolTests(unittest.TestCase):
         self.assertFalse(result.get('isError'),result)
         self.assertNotIn('connection_check',data)
         self.assertEqual(data['actor']['subject'],self.actors['alice'].subject)
+        from gateway_mcp.services.storage_audit import list_audit_events
+        rows = list_audit_events(actor_subject=self.actors['alice'].subject, event='tool_call',
+                                 tool='gateway_access_profile', include_payload=False)
+        self.assertEqual(rows[0]['mcp_client'], {'name':'codex', 'version':'9.9.9'})
 
     def test_invalid_mark_is_not_written_into_audit(self):
         result,_=self.call({'diagnostic_id':'Bearer PRIVATE-DIAGNOSTIC-SENTINEL'})
@@ -115,6 +125,10 @@ class ConnectionDiagnosticsProtocolTests(unittest.TestCase):
         mark=service.new_mark();self.start('limited')
         result,_=self.call({'diagnostic_id':mark});self.assertTrue(result.get('isError'))
         self.assertIsNone(service.read_probe(self.actors['limited'],mark))
+        from gateway_mcp.services.storage_audit import list_audit_events
+        rejected = list_audit_events(actor_subject=self.actors['limited'].subject,
+                                     event='tool_call', decision='deny', include_payload=False)
+        self.assertEqual(rejected[0]['mcp_client'], {'name':'codex', 'version':'9.9.9'})
         reply=self.http.post('/mcp',headers={'Accept':'application/json, text/event-stream'},
             json={'jsonrpc':'2.0','id':100,'method':'tools/list'})
         self.assertEqual(reply.status_code,401)
@@ -131,11 +145,11 @@ class ConnectionDiagnosticsProtocolTests(unittest.TestCase):
         self.assertEqual(mine.status_code,200)
         self.assertIn('attachment',mine.headers['content-disposition'])
         self.assertIn(request_id,mine.text)
-        self.assertIn('codex 9.9.9',mine.text)
+        self.assertIn('Codex 9.9.9',mine.text)
         self.assertNotIn(self.actors['alice'].subject,mine.text)
         self.assertIn('пока не найден',other.text)
         self.assertNotIn(request_id,other.text)
-        self.assertNotIn('codex 9.9.9',other.text)
+        self.assertNotIn('Codex 9.9.9',other.text)
 
     def test_report_requires_browser_identity_and_scope(self):
         path=routes.REPORT_PATH+'?check='+service.new_mark()

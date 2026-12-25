@@ -7,6 +7,7 @@ from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
 from gateway_mcp.routes.admin_ui import admin_shell, empty_row, fmt_time
 from gateway_mcp.services.policy import has_scope
+from gateway_mcp.services.mcp_client import journal_text
 from gateway_mcp.services.storage import list_audit_events
 from gateway_mcp.services.storage_admin_console import admin_audit_user_names
 from gateway_mcp.web import login_redirect, web_actor
@@ -87,8 +88,8 @@ def register_admin_audit_routes(mcp) -> None:
             <div><h2>События</h2><p class="description">Новые события показаны первыми. Для сквозного расследования используйте идентификатор запроса.</p></div>
             <span class="status ok">страница {page}</span>
           </div>
-          <div class="table-wrap"><table>
-            <thead><tr><th>Время</th><th>Пользователь</th><th>Система</th><th>Событие</th><th>Решение</th><th>Scope</th><th>Запрос</th></tr></thead>
+          <div class="table-wrap"><table class="audit-events">
+            <thead><tr><th>Время</th><th>Пользователь</th><th>Приложение</th><th>Система</th><th>Событие</th><th>Решение</th><th>Scope</th><th>Запрос</th></tr></thead>
             <tbody>{_event_rows(visible_rows, names)}</tbody>
           </table></div>
           {_pager(filters, page=page, has_next=has_next)}
@@ -101,6 +102,20 @@ def register_admin_audit_routes(mcp) -> None:
                 actor=actor,
                 body=body,
                 shell_width="1440px",
+                extra_head="""<style>
+                @media(min-width:561px){
+                  .audit-events th,.audit-events td{padding:14px 9px}
+                  .audit-events th{white-space:nowrap}
+                  .audit-events td:nth-child(3){min-width:132px}
+                  .audit-events td:nth-child(5){min-width:182px}
+                  .audit-events td:nth-child(7){min-width:96px}
+                  .audit-events td:last-child{min-width:112px}
+                }
+                .audit-events td:nth-child(3) strong{color:var(--color-accent)}
+                @media(max-width:560px){
+                  .audit-events td:nth-child(3)::before{content:"Приложение · "}
+                }
+                </style>""",
             )
         )
 
@@ -164,14 +179,22 @@ def _event_user(subject: object, names: dict[str, str]) -> str:
             + escape(key) + '</code></details>')
 
 
+def _client_cell(row: dict) -> str:
+    label, source = journal_text(row)
+    if not source:
+        return escape(label)
+    return '<strong>' + escape(label) + '</strong>' + _subvalue(source)
+
+
 def _event_rows(rows: list[dict[str, Any]], names: dict[str, str] | None = None) -> str:
     if not rows:
-        return empty_row(7, "События по выбранным условиям не найдены")
+        return empty_row(8, "События по выбранным условиям не найдены")
     return "".join(
         f"""
         <tr>
           <td>{escape(fmt_time(row.get("created_at")))}</td>
           <td>{_event_user(row.get("actor_subject"), names or {})}</td>
+          <td>{_client_cell(row)}</td>
           <td>{escape(str(row.get("system") or "—"))}</td>
           <td><strong>{escape(str(row.get("event") or "—"))}</strong>{_subvalue(row.get("tool"))}</td>
           <td>{_decision_badges(row.get("decision"), row.get("status"))}</td>

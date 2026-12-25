@@ -190,7 +190,7 @@ class DiagnosticRouteTests(unittest.TestCase):
         text=response.body.decode()
         self.assertIn('Запрос дошёл через MCP',text)
         self.assertIn('skills:read',text)
-        self.assertIn('opencode 1.2.3',text)
+        self.assertIn('OpenCode 1.2.3',text)
         self.assertIn('04.11.2026 13:00 МСК',text)
         self.assertIn('gwc-'+'a'*32,text)
         self.assertIn('Место выполнения чата сервер не определяет',text)
@@ -316,7 +316,7 @@ class DiagnosticReportTests(unittest.TestCase):
         self.assertEqual(read.call_args.args[0],current)
         text=response.body.decode()
         for expected in ['вызов MCP получен','08.11.2026 13:00 МСК','gwc-'+'a'*32,
-                         'skills:read','gateway_access_profile','codex 9.9.9','сообщает сам клиент',
+                         'skills:read','gateway_access_profile','Codex 9.9.9','сообщает сам клиент',
                          'только вызов gateway_access_profile']:
             self.assertIn(expected,text)
         for forbidden in ['PRIVATE','private:subject','private@example.test','OTHER USER']:

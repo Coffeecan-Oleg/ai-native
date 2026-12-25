@@ -4,6 +4,7 @@ import secrets
 import time
 from uuid import uuid4
 
+from gateway_mcp.services import mcp_client
 from gateway_mcp.services.corporate_access import DRAFT_READ, DRAFT_WRITE, DRAFT_SCOPE
 from gateway_mcp.services.storage_audit import append_audit_event
 from gateway_mcp.services.storage_core import _connect, ensure_schema, postgres_enabled
@@ -11,7 +12,6 @@ from gateway_mcp.services.storage_core import _connect, ensure_schema, postgres_
 TTL = 900
 MARK = re.compile(r"diag-([0-9]{10})-([0-9a-f]{24})\Z")
 SCOPES = re.compile(r"[A-Za-z0-9_*:.-]{1,80}\Z")
-CLIENTS = ('codex', 'claude', 'chatgpt', 'cursor', 'opencode', 'openclaw')
 TOOL_SCOPES = {
     **dict.fromkeys(DRAFT_READ | DRAFT_WRITE, DRAFT_SCOPE),
     'gateway_access_profile':'skills:read', 'gateway_search_tools':'tools:read',
@@ -39,17 +39,7 @@ def validate_mark(value, *, now=None):
 
 
 def client_info(mcp):
-    """Only bounded known self-reported labels, never arbitrary client strings."""
-    try:
-        info = mcp.get_context().session.client_params.clientInfo
-        raw = str(info.name).strip().casefold()
-        client = next((name for name in CLIENTS if raw == name or raw.startswith(name+'-')
-                       or raw.startswith(name+' ')), 'unknown')
-        version = str(info.version)
-        version = version if re.fullmatch(r'[0-9]{1,4}(?:\.[0-9]{1,4}){0,3}',version) else ''
-        return {'name':client, 'version':version if client != 'unknown' else ''}
-    except (AttributeError, LookupError, ValueError):
-        return {'name':'unknown', 'version':''}
+    return mcp_client.current(mcp)
 
 
 def _strings(values, expression, maximum=64):
@@ -76,7 +66,9 @@ def record_probe(actor, mark, mcp):
         recorded = bool(append_audit_event(payload))
     except Exception:
         recorded = False
+    label, source = mcp_client.display(details['client'])
     return {'diagnostic_id':mark,'gateway_request_id':request_id,'channel':'mcp',
+            'application':label, 'application_source':source,
             'recorded':recorded,'reason_code':'recorded' if recorded else 'diagnostic_storage_unavailable'}
 
 
@@ -107,13 +99,8 @@ def read_probe(actor, mark):
         return None
     request_id = details.get('gateway_request_id','')
     request_id = request_id if isinstance(request_id,str) and re.fullmatch(r'gwc-[0-9a-f]{32}',request_id) else ''
-    client = details.get('client',{})
-    client = client if isinstance(client,dict) else {}
-    name = client.get('name') if client.get('name') in CLIENTS else 'unknown'
-    version = client.get('version','')
-    version = version if isinstance(version,str) and re.fullmatch(r'[0-9]{1,4}(?:\.[0-9]{1,4}){0,3}',version) and name != 'unknown' else ''
     return {'checked_at':row['created_at'],'gateway_request_id':request_id,
             'effective_scopes':_strings(details.get('effective_scopes'),SCOPES),
             'allowed_tools':sorted(t for t in details.get('allowed_tools',[]) if isinstance(t,str) and t in TOOL_SCOPES)
                             if isinstance(details.get('allowed_tools'),list) else [],
-            'client':{'name':name,'version':version}}
+            'client':mcp_client.clean(details.get('client'))}

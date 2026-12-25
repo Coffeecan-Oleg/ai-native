@@ -265,6 +265,7 @@ def audit_event(
     arguments: dict[str, Any] | None = None,
     error: str = "",
     channel: str = "",
+    application: dict | None = None,
 ) -> None:
     payload = {
         "ts_ms": now_ms(),
@@ -286,6 +287,9 @@ def audit_event(
 
     if channel in {"mcp", "web"}:
         payload["channel"] = channel
+    if channel == "mcp":
+        from gateway_mcp.services.mcp_client import clean, current
+        payload["mcp_client"] = current() if application is None else clean(application)
     line = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     LOGGER.info(line)
 
