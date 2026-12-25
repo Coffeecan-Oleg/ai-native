@@ -52,10 +52,14 @@ def consent_page(actor, stored):
     <p>Помощник сможет читать ваши черновики и замечания владельца, проверять файлы,
     создавать и менять черновики и отправлять их на проверку. Публикация остаётся у владельца.</p>
     <p>Разрешайте доступ только знакомому приложению. Выбор действует и при продлении этого подключения.</p>
+    <p>Для просмотра и использования готовых навыков можно продолжить без черновиков.
+    Выберите один вариант в течение 5 минут.</p>
     <form method="post" action="{PATH}"><input type="hidden" name="nonce" value="{escape(nonce)}">
     <button name="choice" value="skip">Продолжить без черновиков</button>
     <button name="choice" value="allow">Разрешить работу с моими черновиками</button></form></html>"""
-    response = HTMLResponse(body, headers=HEADERS)
+    # A no-referrer document makes browsers send Origin: null on form POST.
+    # Send the origin only, never the callback path, OAuth code or query string.
+    response = HTMLResponse(body, headers={**HEADERS, 'Referrer-Policy': 'strict-origin'})
     response.set_cookie(COOKIE, nonce, max_age=300, secure=True, httponly=True, samesite='strict', path='/')
     return response
 
@@ -102,5 +106,8 @@ def register_consent(server):
                 raise ValueError
             return await asyncio.to_thread(_finish, nonce, choice)
         except Exception:
-            return HTMLResponse('Подтверждение недействительно. Начните подключение заново в ИИ-приложении.',
+            return HTMLResponse('Подтверждение недействительно. Вернитесь в ИИ-приложение и начните '
+                                'новое подключение. Оставьте одну вкладку входа и сделайте выбор в течение '
+                                '5 минут. Если ошибка повторится, сообщите администратору название приложения '
+                                'и время ошибки. Ссылку из браузера не пересылайте.',
                                 status_code=403, headers=HEADERS)

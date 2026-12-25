@@ -1,3 +1,45 @@
+/* Keep the static guide readable without JavaScript or clipboard access. */
+(() => {
+  'use strict';
+  const root = document.querySelector('.cg');
+  if (!root) return;
+  const links = Array.from(root.querySelectorAll('nav a'));
+  const panels = Array.from(root.querySelectorAll('article'));
+  const select = root.querySelector('select');
+  function show(id) {
+    if (!panels.some(panel => panel.id === id)) id = panels[0].id;
+    for (const panel of panels) panel.hidden = panel.id !== id;
+    for (const link of links) {
+      if (link.hash === '#' + id) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+    select.value = id;
+  }
+  for (const link of links) link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    show(link.hash.slice(1));
+  });
+  select.addEventListener('change', () => show(select.value));
+  window.addEventListener('hashchange', () => {
+    if (location.hash.startsWith('#connect-')) show(location.hash.slice(1));
+  });
+  show(location.hash.slice(1));
+  select.parentElement.hidden = false;
+  root.classList.add('cg-ready');
+  if (typeof window.akCopyPrompt !== 'function') return;
+  for (const field of root.querySelectorAll('.cg-copy')) {
+    const text = field.querySelector('textarea');
+    const button = field.querySelector('button');
+    const status = field.querySelector('small');
+    button.hidden = false;
+    button.setAttribute('aria-label', 'Копировать · ' + field.querySelector('span').textContent);
+    button.addEventListener('click', async () => {
+      if (await window.akCopyPrompt(text, button, status)) status.textContent = 'Скопировано';
+    });
+  }
+})();
+
 /* Local-only intake: no HTTP submission, browser storage or external scripts. */
 (() => {
   'use strict';

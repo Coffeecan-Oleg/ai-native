@@ -389,6 +389,23 @@ class DraftProtocolTests(DraftFixture):
         self.call('create',**MATERIAL,check_id='incorrect',confirmed=True,error=True)
         self.assertEqual(self.count_rows(),0)
 
+    def test_consent_form_preserves_origin_without_exposing_callback_query(self):
+        page=self.begin()
+        self.assertEqual(page.headers['referrer-policy'],'strict-origin')
+        self.assertEqual(page.headers['cache-control'],'no-store')
+        self.assertIn('5 минут',page.text)
+        nonce=re.search('name="nonce" value="([^"]+)"',page.text)[1]
+        for headers in ({},{'origin':'null'},{'origin':'https://other.invalid'}):
+            rejected=self.http.post(consent.PATH,data={'choice':'skip','nonce':nonce},
+                                    headers=headers,follow_redirects=False)
+            self.assertEqual(rejected.status_code,403)
+            self.assertEqual(rejected.headers['referrer-policy'],'no-referrer')
+            self.assertNotIn(nonce,rejected.text)
+        response=self.decide(page,'skip')
+        self.assertEqual(response.headers['referrer-policy'],'no-referrer')
+        self.assertNotIn('skills:draft', self.exchange(response)['scope'].split())
+        self.assertEqual(self.decide(page,'allow').status_code,403)
+
     def test_scope_and_browser_boundary(self):
         limited=self.exchange(self.begin('skills:read'))
         self.assertEqual(limited['scope'],'skills:read')
