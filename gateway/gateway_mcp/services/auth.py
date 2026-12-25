@@ -18,6 +18,7 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 
+from gateway_mcp.services import mcp_client
 from gateway_mcp.services.observability import record_auth_failure
 from gateway_mcp.services.oauth_client_registry import get_registration, save_registration
 from gateway_mcp.services.oauth_limits import limit_oauth_actor
@@ -221,6 +222,7 @@ class GatewayJwtVerifier:
         return AccessToken(
             token=token,
             client_id=str(claims.get("sub", "")),
+            claims={"mcp_client": mcp_client.safe_hint(claims.get("mcp_client"))},
             scopes=transport_scopes,
             expires_at=int(claims.get("exp", 0)) or None,
             resource=str(claims.get("aud", "")),
@@ -283,7 +285,8 @@ def require_scope(required_scope: str, *, tool: str) -> GatewayActor:
     raise PermissionError(f"missing required scope for {tool}: {required_scope}")
 
 
-def mint_gateway_token(actor: GatewayActor, *, ttl_seconds: int | None = None, browser_channel: str | None = None) -> str:
+def mint_gateway_token(actor: GatewayActor, *, ttl_seconds: int | None = None,
+                       browser_channel: str | None = None, client_hint: dict | None = None) -> str:
     if browser_channel not in (None,'bitrix24-frame'):
         raise ValueError('invalid_browser_channel')
     now = int(time.time())
@@ -305,6 +308,8 @@ def mint_gateway_token(actor: GatewayActor, *, ttl_seconds: int | None = None, b
         claims["scope_ceiling"] = list(actor.scope_ceiling)
     if actor.tool_allowlist is not None:
         claims["tool_allowlist"] = list(actor.tool_allowlist)
+    if client_hint and browser_channel is None:
+        claims["mcp_client"] = mcp_client.safe_hint(client_hint)
     if browser_channel is not None:
         claims['browser_channel'] = browser_channel
     return jwt.encode(claims, jwt_secret(), algorithm="HS256")
@@ -440,7 +445,7 @@ async def build_oauth_authorization_redirect(params: dict[str, str]) -> str:
     resource = params.get("resource") or resource_url()
     if not client_id or not redirect_uri:
         raise ValueError("client_id and redirect_uri are required")
-    await validate_oauth_redirect_uri(client_id, redirect_uri)
+    metadata = await validate_oauth_redirect_uri(client_id, redirect_uri)
     _validate_requested_scopes(params.get("scope", ""))
     if resource.rstrip("/") != resource_url():
         raise ValueError("resource is not served by this authorization server")
@@ -449,6 +454,7 @@ async def build_oauth_authorization_redirect(params: dict[str, str]) -> str:
     oauth_state = create_oauth_state_payload(
         {
             "flow": "mcp_oauth_authorize",
+            "mcp_client": mcp_client.oauth_hint(metadata, redirect_uri),
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             "scope": params.get("scope", ""),
@@ -547,6 +553,7 @@ def create_mcp_authorization_code(
     return create_oauth_state_payload(
         {
             "flow": "mcp_oauth_code",
+            "mcp_client": mcp_client.safe_hint(oauth_state.get("mcp_client")),
             "actor": actor_payload(actor),
             "draft_consent": oauth_state.get("draft_consent") is True,
             "client_id": str(oauth_state["client_id"]),
@@ -603,7 +610,22 @@ def exchange_mcp_authorization_code(
         client_id=client_id,
         resource=expected_resource,
         requested_scopes=requested_scopes or None,
+        client_hint=mcp_client.safe_hint(payload.get("mcp_client")) or mcp_client.oauth_hint({}, redirect_uri),
     )
+
+
+def _refresh_client_hint(actor_data: dict, client_id: str) -> dict:
+    if "mcp_client" in actor_data:
+        return mcp_client.safe_hint(actor_data["mcp_client"])
+    # One local lookup for older sessions after client/resource validation.
+    # Never fetch a remote client URL to populate display metadata.
+    if not client_id.startswith(OAUTH_CLIENT_ID_PREFIX):
+        return {}
+    try:
+        return mcp_client.oauth_hint(decode_oauth_client(client_id))
+    except Exception:
+        # A missing registration must not break an otherwise valid refresh.
+        return {}
 
 
 def exchange_mcp_refresh_token(
@@ -634,7 +656,8 @@ def exchange_mcp_refresh_token(
         actor = corporate_access.fresh_actor(actor_data['subject'],
             ceiling=_optional_token_list(actor_data,'scope_ceiling'),
             tools=_optional_token_list(actor_data,'tool_allowlist'))
-        return _issue_oauth_tokens(actor=actor,client_id=client_id,resource=expected_resource)
+        return _issue_oauth_tokens(actor=actor, client_id=client_id, resource=expected_resource,
+                                   client_hint=_refresh_client_hint(actor_data, client_id))
     if bitrix_identity.is_subject(actor_data.get('subject','')):
         raise PermissionError('bitrix_login_disabled')
     user_info = {
@@ -660,6 +683,7 @@ def exchange_mcp_refresh_token(
         actor=actor,
         client_id=client_id,
         resource=expected_resource,
+        client_hint=_refresh_client_hint(actor_data, client_id),
     )
 
 
@@ -684,11 +708,13 @@ def revoke_mcp_oauth_token(token: str) -> None:
 def _issue_oauth_tokens(
     *, actor: GatewayActor, client_id: str, resource: str,
     requested_scopes: list[str] | None = None,
+    client_hint: dict | None = None,
 ) -> dict[str, Any]:
     actor = limit_oauth_actor(actor, requested_scopes)
     refresh_token = OAUTH_REFRESH_TOKEN_PREFIX + secrets.token_urlsafe(48)
     expires_at = time.time() + refresh_token_ttl_seconds()
     actor_data = actor_payload(actor)
+    actor_data["mcp_client"] = mcp_client.safe_hint(client_hint)
     resource_value = resource.rstrip("/")
     scope_value = " ".join(actor.scopes)
     payload: dict[str, Any] = {
@@ -710,7 +736,7 @@ def _issue_oauth_tokens(
     if not saved:
         _OAUTH_REFRESH_TOKENS[token_hash] = payload
     return {
-        "access_token": mint_gateway_token(actor),
+        "access_token": mint_gateway_token(actor, client_hint=actor_data["mcp_client"]),
         "refresh_token": refresh_token,
         "token_type": "Bearer",
         "expires_in": token_ttl_seconds(),

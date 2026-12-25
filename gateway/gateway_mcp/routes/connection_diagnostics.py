@@ -12,6 +12,7 @@ from gateway_mcp.config import public_url, release_sha
 from gateway_mcp.routes.admin_ui import admin_shell
 from gateway_mcp.services import corporate_access
 from gateway_mcp.services import connection_diagnostics as service
+from gateway_mcp.services.mcp_client import display
 from gateway_mcp.services.policy import has_scope
 from gateway_mcp.web import login_redirect, web_actor
 
@@ -21,7 +22,8 @@ COMPANY_PROMPT = (
     'Проверь коннектор «Акметрон — общие навыки». Вызови company_connection_check без параметров. '
     'Если такого инструмента нет, вызови company_skill_list без параметров. '
     'Скажи, доступен ли каталог, сколько в нём навыков и какой номер проверки вернул сервер '
-    '(gateway_request_id). Если вызов не удался, передай ошибку. '
+    '(gateway_request_id). Если ответ содержит название приложения, укажи его. Не угадывай. '
+    'Если вызов не удался, передай ошибку. '
     'Если обоих инструментов нет, скажи, что проверка не выполнена. Не используй другие источники.'
 )
 REPORT_PATH = PATH + '/report'
@@ -40,10 +42,24 @@ def _time(value):
         return '—'
 
 
+_RESULT_STYLE = """<style>
+  .connection-facts{display:grid;grid-template-columns:186px minmax(0,1fr);
+    gap:10px 24px;padding:20px;border-radius:12px;background:var(--color-surface-muted,#f2f6fc)}
+  .connection-facts dt{color:var(--color-muted,#536580)}
+  .connection-facts dd{margin:0;overflow-wrap:anywhere}
+  .connection-facts strong{font-size:18px;color:var(--color-accent,#1465ae)}
+  .connection-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+  @media(max-width:650px){
+    .connection-facts{grid-template-columns:minmax(0,1fr);gap:2px;padding:16px}
+    .connection-facts dt:not(:first-child){margin-top:10px}
+  }
+</style>"""
+
+
 def _response(actor, body, status=200):
     from gateway_mcp.routes.in_app_help import attach
     response = HTMLResponse(admin_shell(title='Проверить подключение',active='connection-check',actor=actor,body=body,
-                        extra_head='<script defer src="'+CLIENT_PATH+'"></script>'),
+                        extra_head=_RESULT_STYLE+'<script defer src="'+CLIENT_PATH+'"></script>'),
                         status_code=status,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
                         'X-Content-Type-Options':'nosniff'})
     return attach(response, actor, 'connection')
@@ -81,17 +97,15 @@ def _report_text(mark, result):
                   'быть отклонён до вызова инструмента или прийти под другой учётной записью.',
                   'Дождитесь ответа ассистента, обновите результат и скачайте файл ещё раз.']
     else:
-        client = result['client']
-        label = client['name'] if client['name'] != 'unknown' else 'Не определено'
-        if client['version']:
-            label += ' '+client['version']
+        label, source = display(result.get('client'))
         lines += ['Результат: вызов MCP получен от вашей учётной записи.',
                   'Время вызова: '+_time(result['checked_at']),
                   'ID серверного запроса: '+(result['gateway_request_id'] or 'Не указан'),
                   'Приложение: '+label,
+                  'Как определено: '+source,
                   'Права при вызове: '+(', '.join(result['effective_scopes']) or 'Не указаны'),
                   'Разрешённые инструменты: '+(', '.join(result['allowed_tools']) or 'Не указаны'),
-                  '', 'Название и версию приложения сообщает сам клиент.',
+                  '', 'Название приложения не подтверждает личность и не меняет права.',
                   'Место выполнения чата сервер не определяет.',
                   'Эта проверка подтверждает только вызов gateway_access_profile.',
                   'Доступ к конкретным данным и результат применения навыка проверяются отдельно.']
@@ -131,7 +145,8 @@ def _company_page():
 
 def _render(actor, mark, result):
     prompt = ('Через MCP Платформы вызови gateway_access_profile с параметром diagnostic_id="'+mark+'". '
-              'Покажи connection_check, мои scopes и имя вызванного инструмента. '
+              'Сначала скажи, из какого приложения пришёл запрос, по полю connection_check.application. '
+              'Если данных нет, не угадывай. Покажи connection_check, мои scopes и имя вызванного инструмента. '
               'Ничего не меняй в рабочих данных. Если инструмент недоступен в этом чате, '
               'прямо сообщи, что запрос на сервер не выполнялся. Не заменяй вызов предположениями.')
     heading = '<h1>Проверить личное подключение</h1>'
@@ -151,20 +166,18 @@ def _render(actor, mark, result):
         body += ('<p role="status" data-connection-state="waiting"><strong>Запрос с этой меткой пока не получен от вашей учётной записи.</strong></p>'
             '<p>Открытие этой страницы не проверяет MCP. Сначала дождитесь ответа ассистента, затем обновите результат.</p>')
     else:
-        client = result['client']
-        label = client['name'] if client['name'] != 'unknown' else 'Не определено'
-        if client['version']:
-            label += ' '+client['version']
+        label, source = display(result.get('client'))
         tools = ''.join('<li><code>'+escape(t)+'</code></li>' for t in result['allowed_tools'])
         body += ('<p role="status" data-connection-state="received"><strong>Запрос дошёл через MCP. Личность совпадает с вашим входом в панель.</strong></p>'
-            '<dl><dt>Время проверки</dt><dd>'+escape(_time(result['checked_at']))+'</dd>'
-            '<dt>Приложение</dt><dd>'+escape(label)+'</dd><dt>Идентификатор серверного запроса</dt><dd><code>'
+            '<dl class="connection-facts"><dt>Приложение</dt><dd><strong>'+escape(label)+'</strong><br><small>'+escape(source)+'</small></dd>'
+            '<dt>Время проверки</dt><dd>'+escape(_time(result['checked_at']))+'</dd>'
+            '<dt>Идентификатор серверного запроса</dt><dd><code>'
             +escape(result['gateway_request_id'])+'</code></dd><dt>Права при этом вызове</dt><dd><code>'
             +escape(', '.join(result['effective_scopes']) or '—')+'</code></dd></dl>'
-            '<p>Название приложения сообщает сам клиент. Место выполнения чата сервер не определяет.</p>'
+            '<p>Название приложения не подтверждает личность и не меняет права. Место выполнения чата сервер не определяет.</p>'
             '<details><summary>Какие инструменты разрешены этим набором прав</summary><ul>'+tools+'</ul>'
             '<p>Это серверные разрешения. Отображение инструментов в другом чате и доступ к конкретным данным проверяются отдельно.</p></details>')
-    body += ('<p><a class="button" href="'+escape(refresh,quote=True)+'">Обновить результат</a> '
+    body += ('<p class="connection-actions"><a class="button" href="'+escape(refresh,quote=True)+'">Обновить результат</a> '
              '<a href="'+PERSONAL+'">Начать новую проверку</a></p>'
              '<p><button type="button" id="connection-report-prepare" data-report-url="'
              +escape(download,quote=True)+'" aria-describedby="connection-report-status">Подготовить файл (.txt)</button></p>'

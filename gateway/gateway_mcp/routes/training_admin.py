@@ -9,6 +9,7 @@ from starlette.responses import HTMLResponse
 from gateway_mcp.config import public_url, read_json, tools_file
 from gateway_mcp.routes.admin_ui import admin_shell, empty_row, fmt_time
 from gateway_mcp.services import platforma_onboarding as onboarding
+from gateway_mcp.services.mcp_client import journal_text
 from gateway_mcp.services.storage import list_audit_events
 from gateway_mcp.services.telemetry import skill_stats
 
@@ -26,6 +27,7 @@ CSS = '''<style>
 .training-reading{max-width:920px}.training-reading p,.training-reading li,.training-card p{line-height:1.7}
 .training-code{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;padding:16px;background:var(--color-surface-muted);border-radius:8px}
 .training-table td,.training-table th{overflow-wrap:anywhere}.training-table code{white-space:normal}
+@media(max-width:560px){.training-table td.app-source::before{content:"Приложение · "}}
 .training-links{display:flex;flex-wrap:wrap;gap:16px}.training-filters{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
 @media(max-width:850px){.training-flow,.training-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){.training-flow,.training-cards{grid-template-columns:minmax(0,1fr)}}
@@ -173,11 +175,14 @@ async def audit_response(request, actor):
             payload = row.get('payload') or {}
             arguments = payload.get('arguments') or {} if isinstance(payload, dict) else {}
             route = arguments.get('tool_name', '') if isinstance(arguments, dict) else ''
-            rendered.append('<tr><td>'+e(fmt_time(row.get('created_at')))+' UTC</td><td>'+e(row.get('tool') or row.get('event') or 'Служебное событие')+
+            app, source = journal_text(row)
+            source_note = '<br><small>'+e(source)+'</small>' if source else ''
+            rendered.append('<tr><td>'+e(fmt_time(row.get('created_at')))+' UTC</td><td class="app-source">'+e(app)+source_note+
+                '</td><td>'+e(row.get('tool') or row.get('event') or 'Служебное событие')+
                 ('<br><code>'+e(route)+'</code>' if route else '')+'</td><td>'+e(_audit_result(row))+
                 '</td><td><code>'+e(row.get('gateway_request_id'))+'</code></td></tr>')
         body = '<h1>Мои обращения к MCP</h1><p class="lead">Только события вашего аккаунта. По ним видно, дошёл ли вызов до сервера и был ли разрешён.</p>'+_filters('/admin/audit', days)+\
-            '<section class="panel"><div class="table-wrap"><table class="training-table"><thead><tr><th>Время</th><th>Инструмент / операция</th><th>Результат</th><th>ID запроса</th></tr></thead><tbody>'+(''.join(rendered) or empty_row(4, 'Вызовы за этот период не найдены'))+'</tbody></table></div></section>'
+            '<section class="panel"><div class="table-wrap"><table class="training-table"><thead><tr><th>Время</th><th>Приложение</th><th>Инструмент / операция</th><th>Результат</th><th>ID запроса</th></tr></thead><tbody>'+(''.join(rendered) or empty_row(5, 'Вызовы за этот период не найдены'))+'</tbody></table></div></section>'
         if len(rows)>50:body+='<p>Показаны 50 последних событий. Выберите меньший период, чтобы разобрать недавнюю проверку.</p>'
         body+='<p>Тексты заданий, аргументы, ответы и токены в этой таблице не показываются. События других пользователей недоступны.</p>'
         return _page(actor, 'Мои обращения к MCP', 'training-audit', body)

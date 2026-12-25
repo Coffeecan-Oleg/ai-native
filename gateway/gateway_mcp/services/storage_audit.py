@@ -113,7 +113,11 @@ def list_audit_events(
             decision,
             status,
             scope,
-            payload #>> '{{arguments,gateway_request_id}}' as gateway_request_id
+            payload #>> '{{arguments,gateway_request_id}}' as gateway_request_id,
+            case when payload->>'channel' = 'mcp' then
+                case when event = 'connection_check' then payload #> '{{arguments,client}}'
+                     else payload->'mcp_client' end
+            end as mcp_client
             {payload_column}
         from audit_events
         where {" and ".join(where)}
@@ -221,6 +225,9 @@ def _audit_row(row: dict[str, Any] | None) -> dict[str, Any]:
         return {}
 
     result = dict(row)
+    if result.get("mcp_client") is not None:
+        from gateway_mcp.services.mcp_client import clean
+        result["mcp_client"] = clean(result["mcp_client"])
     payload = result.get("payload")
     if isinstance(payload, str):
         try:
